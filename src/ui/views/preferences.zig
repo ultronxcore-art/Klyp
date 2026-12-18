@@ -331,7 +331,7 @@ pub const PrefsUi = struct {
 
         const output_opts = [_][]const u8{ "SDR", "HDR (PNG)" };
         const image_opts = [_][]const u8{ "PNG", "JPG" };
-        const name_opts = [_][]const u8{ "sniplite_yyyy-MM-dd_HH-mm-ss", "sniplite_yyyyMMdd_HHmmss", "Screenshot_yyyy-MM-dd_HH-mm-ss", "Screenshot_yyyyMMdd_HHmmss", "yyyy-MM-dd_HH-mm-ss", "yyyyMMdd_HHmmss", "yyyyMMddHHmmss" };
+        const name_opts = [_][]const u8{ "Klyp_yyyy-MM-dd_HH-mm-ss", "Klyp_yyyyMMdd_HHmmss", "Screenshot_yyyy-MM-dd_HH-mm-ss", "Screenshot_yyyyMMdd_HHmmss", "yyyy-MM-dd_HH-mm-ss", "yyyyMMdd_HHmmss", "yyyyMMddHHmmss" };
         const fmt_opts = [_][]const u8{ "MP4 (H.264)", "GIF", "WMV (WMV9)" };
         const fps_opts: [config.RECORD_FPS.len][]const u8 = comptime blk: {
             var opts: [config.RECORD_FPS.len][]const u8 = undefined;

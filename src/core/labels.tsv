@@ -202,7 +202,7 @@ ocr_get	Download and install	Télécharger et installer	Laden und installieren	D
 enable_ocr_recognition_and_quick	Enable OCR recognition and quick copy	Activer l’OCR et la copie rapide	Texterkennung und Schnellkopie aktivieren	Activar OCR y copia rápida
 preserve_table_columns_automatically_tab	Preserve table columns automatically (Tab / Markdown)	Aligner les colonnes (Tab / Markdown)	Spalten ausrichten (Tab / Markdown)	Alinear columnas (Tab / Markdown)
 hotkey_priority	Prioritize shortcuts	Priorité aux raccourcis	Tastenkürzel bevorzugen	Priorizar atajos
-hotkey_priority_hint	Give sniplite shortcuts higher priority	Donner la priorité aux raccourcis de sniplite	Tastenkürzeln von sniplite Vorrang geben	Dar más prioridad a los atajos de sniplite
+hotkey_priority_hint	Give Klyp shortcuts higher priority	Donner la priorité aux raccourcis de Klyp	Tastenkürzeln von Klyp Vorrang geben	Dar más prioridad a los atajos de Klyp
 global_hotkeys	Global shortcuts	Raccourcis globaux	Globale Tastenkürzel	Atajos globales
 click_to_record_esc_or	Click to record. Esc or Backspace clears the shortcut.	Cliquez puis appuyez sur les touches. Échap ou retour arrière efface.	Anklicken und Tasten drücken. Esc oder Rücktaste löscht.	Pulsa para asignar. Esc o Retroceso para borrar.
 in_capture_shortcuts	Built-in shortcuts	Raccourcis intégrés	Integrierte Tastenkürzel	Atajos integrados
