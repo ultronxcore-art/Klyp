@@ -26,7 +26,7 @@ VIAddVersionKey "LegalCopyright" "Klyp contributors"
 !include "x64.nsh"
 !include "FileFunc.nsh"
 !include "Win\COM.nsh"
-!define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\SnipLite"
+!define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\Klyp"
 !define RUN "Software\Microsoft\Windows\CurrentVersion\Run"
 !define LINK "$SMPROGRAMS\Klyp\Klyp.lnk"
 !define DESKTOP_LINK "$DESKTOP\Klyp.lnk"
@@ -161,7 +161,7 @@ Function InstallFiles
     ; Keep them valid. Only the displayed version changes on upgrade.
     ${If} $Previous == ""
     ${OrIf} $Unregistered == 1
-        WriteRegStr HKCU "${ARP}" "DisplayName" "sniplite"
+        WriteRegStr HKCU "${ARP}" "DisplayName" "Klyp"
         WriteRegStr HKCU "${ARP}" "DisplayIcon" "$INSTDIR\${MAIN}"
         WriteRegStr HKCU "${ARP}" "InstallLocation" "$INSTDIR"
         WriteRegStr HKCU "${ARP}" "UninstallString" '"$INSTDIR\${UNINST}"'
