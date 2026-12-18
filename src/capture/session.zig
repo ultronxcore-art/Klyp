@@ -148,7 +148,7 @@ pub const OverlaySession = struct {
     alt_held: bool = false,
     alt_drag: bool = false,
     dragging_caption: bool = false,
-    number_editor: ?struct { original: u32, replace: bool = true } = null,
+    number_editor: ?struct { original: u32, replace: bool = true, for_next: bool = false } = null,
 
     // Snapshots borrow the face name for the lifetime of this capture.
     families: std.ArrayList([:0]const u8) = .empty,
@@ -319,6 +319,8 @@ pub const OverlaySession = struct {
                     .family = a.family,
                     .caption_frame = a.caption_frame,
                     .caption_tail = a.caption_tail,
+                    .next_number = a.number_value,
+                    .editing_number = if (self.number_editor) |ed| !ed.for_next else false,
                     .has_picked = true,
                     .sampling_color = self.sampling_color,
                 };
@@ -342,6 +344,8 @@ pub const OverlaySession = struct {
             .family = self.family,
             .caption_frame = if (self.active_tool == .number) self.caption_frame else self.text_background,
             .caption_tail = self.caption_tail,
+            .next_number = self.annotations.next_number,
+            .editing_number = if (self.number_editor) |ed| ed.for_next else false,
             .has_picked = false,
             .sampling_color = self.sampling_color,
         };
@@ -1167,27 +1171,38 @@ pub const OverlaySession = struct {
         const ctrl_or_cmd = (event.modifiers & (types.MOD_CTRL | types.MOD_SUPER)) != 0;
         const shift = (event.modifiers & types.MOD_SHIFT) != 0;
         if (self.number_editor) |*editor| {
-            const a = &self.annotations.items.items[self.picked_anno.?];
+            const for_next = editor.for_next;
+            if (event.key == .enter or event.key == .escape) {
+                self.end_number(event.key == .enter);
+                return self.flush_layers();
+            }
+            const target: *u32 = if (for_next)
+                &self.annotations.next_number
+            else
+                &self.annotations.items.items[self.picked_anno.?].number_value;
             switch (event.key) {
-                .enter, .escape => self.end_number(event.key == .enter),
                 .a => if (ctrl_or_cmd) {
                     editor.replace = true;
                 },
                 .backspace, .delete => {
-                    a.number_value = if (editor.replace or event.key == .delete) 0 else a.number_value / 10;
+                    target.* = if (editor.replace or event.key == .delete) 0 else target.* / 10;
                     editor.replace = false;
                 },
                 else => {
                     if (event.modifiers != 0) return;
                     const digit = toolbar.decimal_digit(event.virtual_key) orelse return;
-                    const n = if (editor.replace) 0 else a.number_value;
+                    const n = if (editor.replace) 0 else target.*;
                     if (n > (std.math.maxInt(u32) - digit) / 10) return;
-                    a.number_value = n * 10 + digit;
+                    target.* = n * 10 + digit;
                     editor.replace = false;
                 },
             }
-            self.place_caption(a);
-            self.dirty_canvas = true;
+            if (!for_next) {
+                const a = &self.annotations.items.items[self.picked_anno.?];
+                self.place_caption(a);
+                self.dirty_canvas = true;
+            }
+            self.dirty_toolbar = true;
             return self.flush_layers();
         }
 
@@ -2114,17 +2129,22 @@ pub const OverlaySession = struct {
     fn end_number(self: *OverlaySession, accept: bool) void {
         const edit = self.number_editor orelse return;
         self.number_editor = null;
+        if (edit.for_next) {
+            if (!accept or self.annotations.next_number == 0) self.annotations.next_number = edit.original;
+            self.dirty_toolbar = true;
+            return;
+        }
         const idx = self.picked_anno orelse return;
         const a = &self.annotations.items.items[idx];
         const value = a.number_value;
         a.number_value = edit.original;
         self.place_caption(a);
         self.dirty_canvas = true;
+        self.dirty_toolbar = true;
         if (!accept or value == edit.original or !self.capture_edit_snapshot(idx)) return;
         a.number_value = value;
         self.place_caption(a);
         self.commit_edit_snapshot();
-        self.dirty_toolbar = true;
     }
 
     fn handle_double_click(self: *OverlaySession) void {
@@ -2163,6 +2183,13 @@ pub const OverlaySession = struct {
             const step: i32 = if (event.wheel_delta_y > 0.0) 1 else if (event.wheel_delta_y < 0.0) -1 else 0;
             if (step == 0) return;
 
+            switch (self.hover.item) {
+                .action => |act| if (act == .number_dec or act == .number_value or act == .number_inc) {
+                    self.step_next_number(step);
+                    return;
+                },
+                else => {},
+            }
             self.step_size(step);
         }
     }
@@ -2188,6 +2215,26 @@ pub const OverlaySession = struct {
         if (left or top) a.translate(if (left) old.end.x - a.end.x else 0, if (top) old.end.y - a.end.y else 0);
         self.dirty_toolbar = true;
         return true;
+    }
+
+    fn step_next_number(self: *OverlaySession, delta: i32) void {
+        if (self.picked_anno) |idx| {
+            if (idx < self.annotations.items.items.len and self.annotations.items.items[idx].tool == .number) {
+                const a = &self.annotations.items.items[idx];
+                const next: u32 = @intCast(std.math.clamp(@as(i64, a.number_value) + delta, 1, std.math.maxInt(u32)));
+                if (next == a.number_value or !self.capture_edit_snapshot(idx)) return;
+                a.number_value = next;
+                self.place_caption(a);
+                self.commit_edit_snapshot();
+                self.dirty_canvas = true;
+                self.dirty_toolbar = true;
+                return;
+            }
+        }
+        const next: u32 = @intCast(std.math.clamp(@as(i64, self.annotations.next_number) + delta, 1, std.math.maxInt(u32)));
+        if (next == self.annotations.next_number) return;
+        self.annotations.next_number = next;
+        self.dirty_toolbar = true;
     }
 
     fn step_size(self: *OverlaySession, step: i32) void {
@@ -2416,6 +2463,22 @@ pub const OverlaySession = struct {
         self.dirty_toolbar = true;
         switch (act) {
             .select_font => return self.font_popup(),
+            .number_dec, .number_inc => {
+                self.step_next_number(if (act == .number_inc) 1 else -1);
+                return;
+            },
+            .number_value => {
+                if (self.picked_anno) |idx| {
+                    if (idx < self.annotations.items.items.len and self.annotations.items.items[idx].tool == .number) {
+                        self.typing_text = false;
+                        self.number_editor = .{ .original = self.annotations.items.items[idx].number_value };
+                        self.dirty_canvas = true;
+                        return;
+                    }
+                }
+                self.number_editor = .{ .original = self.annotations.next_number, .for_next = true };
+                return;
+            },
             .caption_tail => self.caption_tail = !state.caption_tail,
             .caption_frame => {
                 if (state.tool == .number) self.caption_frame = !state.caption_frame else self.text_background = !state.caption_frame;

@@ -116,6 +116,9 @@ text_background	Text background	文字底色	文字底色	文字の背景	글자
 caption_tail	Point to number	指向序号	指向序號	番号を指す	번호 가리키기	Pointer vers le numéro	Auf die Nummer zeigen	Apuntar al número
 caption_frame	Note frame	注释边框	註解外框	注釈の枠	주석 테두리	Cadre de la note	Notizrahmen	Marco de la nota
 select_font	Choose font	选择字体	選擇字型	フォントを選択	글꼴 선택	Choisir la police	Schriftart wählen	Elegir fuente
+number_dec	Previous number	上一个序号	上一個序號	前の番号	이전 번호	Numéro précédent	Vorherige Nummer	Número anterior
+number_value	Starting number (click to edit)	起始序号（点击修改）	起始序號（點擊修改）	開始番号（クリックで変更）	시작 번호(클릭해 변경)	Numéro de départ (cliquer pour modifier)	Startnummer (zum Ändern klicken)	Número inicial (clic para editar)
+number_inc	Next number	下一个序号	下一個序號	次の番号	다음 번호	Numéro suivant	Nächste Nummer	Número siguiente
 text_outline	Text outline (right-click for color)	文字描边（右键改色）	文字描邊（右鍵改色）	文字の縁取り（右クリックで色を変更）	글자 윤곽선(오른쪽 클릭으로 색 변경)	Contour du texte (clic droit pour la couleur)	Textumriss (Rechtsklick für Farbe)	Contorno del texto (clic derecho para cambiar el color)
 text_shadow	Text shadow	文字阴影	文字陰影	文字の影	텍스트 그림자	Ombre du texte	Textschatten	Sombra de texto
 bring_to_front	Bring to front	置于顶层	移到最上層	最前面へ移動	맨 앞으로 가져오기	Mettre au premier plan	In den Vordergrund	Traer al frente
