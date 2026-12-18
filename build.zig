@@ -136,7 +136,7 @@ pub fn build(b: *std.Build) void {
         dist.addArg(budget);
         if (b.option([]const u8, "makensis", "Path to the NSIS compiler")) |path|
             dist.addArg(path);
-        dist.step.dependOn(&b.addInstallBinFile(plain.getEmittedBin(), "sniplite.exe").step);
+        dist.step.dependOn(&b.addInstallBinFile(plain.getEmittedBin(), "Klyp.exe").step);
         package.dependOn(&dist.step);
     } else {
         package.dependOn(&b.addFail("Packaging requires Windows or macOS").step);
@@ -172,7 +172,7 @@ fn windows_app(
     app_mod.addIncludePath(b.path("include"));
 
     const app = b.addExecutable(.{
-        .name = "sniplite",
+        .name = "Klyp",
         .root_module = app_mod,
     });
     app.root_module.linkLibrary(core_lib);
