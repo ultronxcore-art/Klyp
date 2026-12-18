@@ -181,12 +181,12 @@ Function InstallFiles
     ${EndIf}
     ClearErrors
     ${IfNot} ${FileExists} "${LINK}"
-        CreateDirectory "$SMPROGRAMS\sniplite"
+        CreateDirectory "$SMPROGRAMS\Klyp"
         CreateShortcut "${LINK}" "$INSTDIR\${MAIN}"
     ${EndIf}
     ${If} $Previous == ""
-    ${AndIfNot} ${FileExists} "$SMPROGRAMS\sniplite\$(UninstallLabel).lnk"
-        CreateShortcut "$SMPROGRAMS\sniplite\$(UninstallLabel).lnk" "$INSTDIR\${UNINST}"
+    ${AndIfNot} ${FileExists} "$SMPROGRAMS\Klyp\$(UninstallLabel).lnk"
+        CreateShortcut "$SMPROGRAMS\Klyp\$(UninstallLabel).lnk" "$INSTDIR\${UNINST}"
     ${EndIf}
     IfErrors 0 +2
     StrCpy $6 1
