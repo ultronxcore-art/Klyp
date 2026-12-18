@@ -468,7 +468,7 @@ void win_tray_update(const char *tag) {
     notice.uFlags = NIF_INFO | NIF_SHOWTIP;
     notice.dwInfoFlags = NIIF_INFO;
     win_label_t label;
-    lstrcpynW(notice.szInfoTitle, win_label(label, WL_SNIPLITE_UPDATE), ARRAYSIZE(notice.szInfoTitle));
+    lstrcpynW(notice.szInfoTitle, win_label(label, WL_KLYP_UPDATE), ARRAYSIZE(notice.szInfoTitle));
     wsprintfW(notice.szInfo, win_label(label, WL_S_IS_OUT_CLICK_TO_UPDATE), version);
     if (Shell_NotifyIconW(NIM_MODIFY, &notice)) lstrcpyW(shown, version);
 }

@@ -58,7 +58,7 @@ static void print_line(const char *text, bool error) {
 }
 
 static const char *version_number(void) {
-    return snip_core_version() + sizeof("sniplite ") - 1;
+    return snip_core_version() + sizeof("Klyp ") - 1;
 }
 
 static const char *boolean(bool b) { return b ? "true" : "false"; }
@@ -71,7 +71,7 @@ static int report(int rc) {
         else if (json) s = rc == OK ? "{\"ok\":true}\n" : "{\"ok\":false}\n";
         else if (rc) {
             print_line(snip_core_win_label(win_system_language(), rc == BAD_ARGUMENT ?
-                       WL_INVALID_ARGUMENTS_RUN_SNIPLITE_HELP : WL_COMMAND_FAILED), true);
+                       WL_INVALID_ARGUMENTS_RUN_KLYP_HELP : WL_COMMAND_FAILED), true);
             s = "\n";
         }
     }

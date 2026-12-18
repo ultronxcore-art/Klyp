@@ -8,8 +8,8 @@ const std = @import("std");
 const types = @import("../platform/platform.zig");
 const editor_tools = @import("../editor/tools.zig");
 
-pub const version = "2.0";
-pub const product = "sniplite " ++ version;
+pub const version = "1.0";
+pub const product = "Klyp " ++ version;
 
 pub const Language = enum(i32) {
     system = 0,

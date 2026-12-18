@@ -10,9 +10,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define REPO L"/MrTangLuyao/sniplite"
-#define INSTALLER "sniplite_win_setup_amd64.exe"
-#define ARP L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\SnipLite"
+#define REPO L"/ultronxcore-art/Klyp"
+#define INSTALLER "Klyp_win_setup_amd64.exe"
+#define ARP L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Klyp"
 
 typedef struct {
     HWND owner;
@@ -67,10 +67,10 @@ static int installed(wchar_t dir[MAX_PATH]) {
     DWORD n = GetModuleFileNameW(NULL, app, MAX_PATH);
     if (!n || n >= MAX_PATH) return -1;
     wchar_t *leaf = wcsrchr(app, L'\\');
-    if (!leaf || lstrcmpiW(leaf + 1, L"sniplite.exe")) return 0;
+    if (!leaf || lstrcmpiW(leaf + 1, L"Klyp.exe")) return 0;
     if (leaf - app >= MAX_PATH - 32) return -1;
     lstrcpynW(dir, app, (int)(leaf - app) + 1);
-    wsprintfW(path, L"%s\\sniplite-uninstall.exe", dir);
+    wsprintfW(path, L"%s\\Klyp-uninstall.exe", dir);
     DWORD attr = GetFileAttributesW(path);
     int portable = attr == INVALID_FILE_ATTRIBUTES && GetLastError() == ERROR_FILE_NOT_FOUND ? 0 : -1;
     HKEY key;
@@ -101,7 +101,7 @@ static int installed(wchar_t dir[MAX_PATH]) {
 static bool stage(update_job_t *j) {
     DWORD n = GetTempPathW(MAX_PATH, j->setup);
     if (!n || n >= MAX_PATH - 32) return false;
-    wsprintfW(j->setup + n, L"sniplite.%08x%08x.exe", GetCurrentProcessId(), GetTickCount());
+    wsprintfW(j->setup + n, L"Klyp.%08x%08x.exe", GetCurrentProcessId(), GetTickCount());
     if (!write_image(j->setup, j->image, j->size)) return false;
     HANDLE f = CreateFileW(j->setup, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
     if (f == INVALID_HANDLE_VALUE) return false;
@@ -162,17 +162,17 @@ static bool get(HINTERNET session, const wchar_t *host, const wchar_t *path,
 }
 
 bool win_ocr_download(BYTE *data, DWORD max, DWORD *size) {
-    HINTERNET session = WinHttpOpen(L"sniplite", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, NULL, NULL, 0);
+    HINTERNET session = WinHttpOpen(L"Klyp", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, NULL, NULL, 0);
     if (!session) return false;
     WinHttpSetTimeouts(session, 10000, 10000, 10000, 30000);
-    bool ok = get(session, L"github.com", REPO L"/releases/download/ocr-2/sniplite_ocr.zip", data, max, size, NULL);
+    bool ok = get(session, L"github.com", L"/MrTangLuyao/sniplite/releases/download/ocr-2/sniplite_ocr.zip", data, max, size, NULL);
     WinHttpCloseHandle(session);
     return ok;
 }
 
 static DWORD download(HINTERNET session, update_job_t *j) {
     wchar_t path[160], tag[24];
-    const char *asset = win_ocr_packed() ? "sniplite-ocr.exe" : "sniplite.exe";
+    const char *asset = win_ocr_packed() ? "Klyp-ocr.exe" : "Klyp.exe";
     wchar_t dir[MAX_PATH];
     int setup = installed(dir);
     if (setup < 0) return SNIP_UPDATE_INSTALL_ERROR;
@@ -200,7 +200,7 @@ static DWORD download(HINTERNET session, update_job_t *j) {
 }
 
 static void transfer(update_job_t *j) {
-    HINTERNET session = WinHttpOpen(L"sniplite", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, NULL, NULL, 0);
+    HINTERNET session = WinHttpOpen(L"Klyp", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, NULL, NULL, 0);
     j->error = SNIP_UPDATE_NETWORK;
     if (session) {
         WinHttpSetTimeouts(session, 8000, 8000, 15000, 15000);
