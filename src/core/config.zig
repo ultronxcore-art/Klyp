@@ -14,13 +14,9 @@ pub const product = "Klyp " ++ version;
 pub const Language = enum(i32) {
     system = 0,
     en = 1,
-    zh_cn = 2,
-    zh_tw = 3,
-    ja = 4,
-    ko = 5,
-    fr = 6,
-    de = 7,
-    es = 8,
+    fr = 2,
+    de = 3,
+    es = 4,
 };
 
 pub const Theme = enum(i32) {
@@ -296,7 +292,7 @@ pub const Config = struct {
     // Match the seven timestamp formats shown in the capture settings.
     pub fn file_stem(self: *const Config, date: *const [6]u16, buf: []u8) ![]const u8 {
         const rule = self.file_name_rule;
-        const prefix = if (rule < 2) "sniplite_" else if (rule < 4) "Screenshot_" else "";
+        const prefix = if (rule < 2) "Klyp_" else if (rule < 4) "Screenshot_" else "";
         const dash = if (rule & 1 == 0 and rule < 6) "-" else "";
         var out = std.Io.Writer.fixed(buf);
         try out.print("{s}{d:0>4}", .{ prefix, date[0] });

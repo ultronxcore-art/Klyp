@@ -13,7 +13,7 @@ const Text = []const u8;
 const eq = std.ascii.eqlIgnoreCase;
 const bom = "\xef\xbb\xbf";
 
-const languages = [_]Text{ "auto", "en", "zh-CN", "zh-TW", "ja", "ko", "fr", "de", "es" };
+const languages = [_]Text{ "auto", "en", "fr", "de", "es" };
 const themes = [_]Text{ "auto", "light", "dark" };
 const detects = [_]Text{ "controls", "windows", "elements" };
 const formats = config.RecFormat.names;
@@ -23,7 +23,7 @@ const patterns = [_]Text{ "solid", "dashed", "dotted" };
 const shapes = [_]Text{ "rectangle", "ellipse", "star" };
 const shape_ids = [_]u8{ 1, 2, 12 };
 const filenames = [_]Text{
-    "sniplite_yyyy-MM-dd_HH-mm-ss",   "sniplite_yyyyMMdd_HHmmss",
+    "Klyp_yyyy-MM-dd_HH-mm-ss",       "Klyp_yyyyMMdd_HHmmss",
     "Screenshot_yyyy-MM-dd_HH-mm-ss", "Screenshot_yyyyMMdd_HHmmss",
     "yyyy-MM-dd_HH-mm-ss",            "yyyyMMdd_HHmmss",
     "yyyyMMddHHmmss",

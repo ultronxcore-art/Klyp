@@ -38,13 +38,9 @@ static unsigned g_retry;
 uint32_t win_system_language(void) {
     LANGID id = GetUserDefaultUILanguage();
     switch (PRIMARYLANGID(id)) {
-        case LANG_CHINESE:
-            return id == 0x0404 || id == 0x0c04 || id == 0x1404 || id == 0x7c04 ? 3 : 2;
-        case LANG_JAPANESE: return 4;
-        case LANG_KOREAN: return 5;
-        case LANG_FRENCH: return 6;
-        case LANG_GERMAN: return 7;
-        case LANG_SPANISH: return 8;
+        case LANG_FRENCH: return 2;
+        case LANG_GERMAN: return 3;
+        case LANG_SPANISH: return 4;
         default: return 1;
     }
 }

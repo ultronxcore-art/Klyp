@@ -7,7 +7,7 @@
 const std = @import("std");
 const mem = std.mem;
 const Io = std.Io;
-const columns = 8;
+const columns = 4;
 
 const Row = struct {
     key: []const u8,
@@ -138,9 +138,8 @@ pub fn main(init: std.process.Init) !void {
                 try encoder.writer.writeByte(0);
             }
         }
-        // Start a new Huffman table when the script changes. Keep the same
-        // dictionary across English, Chinese/Japanese, Korean and Latin text.
-        if (col == 0 or col == 3 or col == 4) try encoder.writer.flush();
+        // Start a new Huffman table when the script changes.
+        if (col == 0) try encoder.writer.flush();
     }
     try encoder.finish();
 

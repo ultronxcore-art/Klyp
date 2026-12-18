@@ -16,82 +16,58 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-enum { ZH, TW, EN, JA, KO, FR, DE, ES, LANG_COUNT };
+enum { EN, FR, DE, ES, LANG_COUNT };
 enum { TITLE = 100, SUB, PATH_LABEL, AUTOSTART, OCR, BROWSE };
 enum { MAX_DIR = 199 };
 
 /* Localization shared with the 1.x installer, including its dialog fonts. */
-#define X(key, zh, tw, en, ja, ko, fr, de, es) \
-    static const WCHAR *const key[LANG_COUNT] = {L##zh, L##tw, L##en, L##ja, L##ko, L##fr, L##de, L##es};
-X(FONT, "Microsoft YaHei UI", "Microsoft JhengHei UI", "Segoe UI", "Yu Gothic UI", "Malgun Gothic", "Segoe UI",
-  "Segoe UI", "Segoe UI")
-X(S_CAPTION,
-  "安装 Klyp", "安裝 Klyp", "Install Klyp", "Klyp のインストール", "Klyp 설치",
-  "Installer Klyp", "Klyp installieren", "Instalar Klyp")
+#define X(key, en, fr, de, es) \
+    static const WCHAR *const key[LANG_COUNT] = {L##en, L##fr, L##de, L##es};
+X(FONT, "Segoe UI", "Segoe UI", "Segoe UI", "Segoe UI")
+X(S_CAPTION, "Install Klyp", "Installer Klyp", "Klyp installieren", "Instalar Klyp")
 X(S_SUB,
-  "极度轻量的快速截图贴图工具", "極度輕量的快速截圖貼圖工具", "A tiny, fast screenshot and pin tool",
-  "超軽量で高速なスクリーンショット＆ピン留めツール", "아주 가볍고 빠른 화면 캡처, 고정 도구",
-  "Captures et épingles, ultralégères et rapides", "Winzig und schnell: Screenshots und Pins",
+  "A tiny, fast screenshot and pin tool",
+  "Captures et épingles, ultralégères et rapides",
+  "Winzig und schnell: Screenshots und Pins",
   "Capturar y fijar, rápido y ultraligero")
-X(S_PATH,
-  "安装到 %s", "安裝到 %s", "Install to %s", "インストール先：%s", "설치 위치: %s", "Installer dans %s",
-  "Installieren in %s", "Instalar en %s")
-X(S_BROWSE,
-  "更改位置…", "變更位置…", "Change folder…", "場所を変更…", "위치 변경…", "Changer le dossier…",
-  "Ordner ändern…", "Cambiar carpeta…")
-X(S_AUTOSTART,
-  "开机启动", "開機啟動", "Start with Windows", "Windows 起動時に実行", "Windows 시작 시 실행",
-  "Lancer au démarrage", "Mit Windows starten", "Iniciar con Windows")
+X(S_PATH, "Install to %s", "Installer dans %s", "Installieren in %s", "Instalar en %s")
+X(S_BROWSE, "Change folder…", "Changer le dossier…", "Ordner ändern…", "Cambiar carpeta…")
+X(S_AUTOSTART, "Start with Windows", "Lancer au démarrage", "Mit Windows starten", "Iniciar con Windows")
 X(S_OCR,
-  "同时安装文字识别模块（另下载 12 MB）", "同時安裝文字辨識模組（另下載 12 MB）", "Also install text recognition (12 MB download)",
-  "文字認識モジュールも導入 (12 MB ダウンロード)", "텍스트 인식 모듈도 설치 (12 MB 다운로드)",
-  "Installer aussi la reconnaissance de texte (12 Mo)", "Texterkennung mitinstallieren (12 MB Download)",
+  "Also install text recognition (12 MB download)",
+  "Installer aussi la reconnaissance de texte (12 Mo)",
+  "Texterkennung mitinstallieren (12 MB Download)",
   "Instalar también el reconocimiento de texto (12 MB)")
-X(S_INSTALL, "安装", "安裝", "Install", "インストール", "설치", "Installer", "Installieren", "Instalar")
-X(S_CANCEL, "取消", "取消", "Cancel", "キャンセル", "취소", "Annuler", "Abbrechen", "Cancelar")
+X(S_INSTALL, "Install", "Installer", "Installieren", "Instalar")
+X(S_CANCEL, "Cancel", "Annuler", "Abbrechen", "Cancelar")
 X(S_DONE_OWN,
-  "装好了，Klyp 已在后台运行。", "裝好了，Klyp 已在背景執行。",
-  "Done. Klyp is running in the background.", "完了しました。Klyp はバックグラウンドで実行中です。",
-  "설치 완료. Klyp가 백그라운드에서 실행 중입니다.", "C'est prêt. Klyp tourne en arrière-plan.",
-  "Fertig. Klyp läuft im Hintergrund.", "Listo. Klyp se ejecuta en segundo plano.")
+  "Done. Klyp is running in the background.",
+  "C'est prêt. Klyp tourne en arrière-plan.",
+  "Fertig. Klyp läuft im Hintergrund.",
+  "Listo. Klyp se ejecuta en segundo plano.")
 X(S_DONE,
-  "装好了，按 F1 截图，按 F3 贴图。", "裝好了，按 F1 截圖，按 F3 貼圖。",
-  "Done. Press F1 to capture, F3 to pin.", "完了しました。F1 でキャプチャ、F3 でピン留めできます。",
-  "설치 완료. 캡처는 F1, 고정은 F3입니다.", "C'est prêt. F1 pour capturer, F3 pour épingler.",
-  "Fertig. F1 zum Aufnehmen, F3 zum Anheften.", "Listo. F1 para capturar, F3 para fijar.")
-X(S_FINISH, "完成", "完成", "Finish", "完了", "완료", "Terminer", "Fertig", "Finalizar")
+  "Done. Press F1 to capture, F3 to pin.",
+  "C'est prêt. F1 pour capturer, F3 pour épingler.",
+  "Fertig. F1 zum Aufnehmen, F3 zum Anheften.",
+  "Listo. F1 para capturar, F3 para fijar.")
+X(S_FINISH, "Finish", "Terminer", "Fertig", "Finalizar")
 X(S_FAILED,
-  "安装失败：无法写入程序文件。", "安裝失敗：無法寫入程式檔案。",
   "Install failed: cannot write the program files.",
-  "インストールに失敗しました。プログラムファイルを書き込めません。",
-  "설치 실패: 프로그램 파일을 쓸 수 없습니다.",
   "Échec de l'installation : impossible d'écrire les fichiers du programme.",
   "Installation fehlgeschlagen: Programmdateien lassen sich nicht schreiben.",
   "Error al instalar: no se pueden escribir los archivos del programa.")
 X(S_BUSY,
-  "Klyp 正在使用中。请先保存当前工作，结束截图、贴图或录屏后重试。",
-  "Klyp 正在使用中。請先儲存目前的工作，結束擷取、貼圖或錄影後再試。",
   "Klyp is busy. Save your changes and finish any captures, pins or recordings, then try again.",
-  "Klyp は使用中です。変更を保存し、キャプチャやピン留め、録画を終了してからやり直してください。",
-  "Klyp가 사용 중입니다. 변경 내용을 저장하고 캡처, 고정 또는 녹화를 마친 후 다시 시도하세요.",
   "Klyp est occupé. Enregistrez vos modifications et terminez les captures, épinglages ou enregistrements, puis réessayez.",
   "Klyp ist beschäftigt. Speichern Sie Ihre Änderungen und beenden Sie Aufnahmen und angeheftete Bilder. Versuchen Sie es erneut.",
   "Klyp está ocupado. Guarda los cambios y termina las capturas, las imágenes fijadas o las grabaciones antes de volver a intentarlo.")
 X(S_WARN_LINKS,
-  "Klyp 已安装，但部分快捷方式无法更新。",
-  "Klyp 已安裝，但部分捷徑無法更新。",
   "Klyp was installed, but some shortcuts could not be updated.",
-  "Klyp はインストールされましたが、一部のショートカットを更新できませんでした。",
-  "Klyp를 설치했지만 일부 바로 가기를 업데이트하지 못했습니다.",
   "Klyp a été installé, mais certains raccourcis n’ont pas pu être mis à jour.",
   "Klyp wurde installiert, aber einige Verknüpfungen konnten nicht aktualisiert werden.",
   "Klyp se instaló, pero no se pudieron actualizar algunos accesos directos.")
 X(S_WARN_START,
-  "请从安装目录手动启动 Klyp。",
-  "請從安裝目錄手動啟動 Klyp。",
   "Start Klyp manually from the installation folder.",
-  "インストール先のフォルダーから Klyp を手動で起動してください。",
-  "설치 폴더에서 Klyp를 직접 실행하세요.",
   "Lancez Klyp manuellement depuis le dossier d’installation.",
   "Starten Sie Klyp manuell aus dem Installationsordner.",
   "Inicia Klyp manualmente desde la carpeta de instalación.")
@@ -145,7 +121,7 @@ static bool settings_path(const WCHAR *dir, WCHAR *path) {
 }
 
 static int language(const WCHAR *dir) {
-    static const WCHAR *const codes[] = {L"zh-CN", L"zh-TW", L"en", L"ja", L"ko", L"fr", L"de", L"es"};
+    static const WCHAR *const codes[] = {L"en", L"fr", L"de", L"es"};
     WCHAR path[MAX_PATH], value[16];
     if (settings_path(dir, path) &&
         GetPrivateProfileStringW(L"sniplite", L"lang", L"", value, ARRAYSIZE(value), path))
@@ -153,11 +129,6 @@ static int language(const WCHAR *dir) {
 
     LANGID lang = GetUserDefaultUILanguage();
     switch (PRIMARYLANGID(lang)) {
-    case LANG_CHINESE:
-        return SUBLANGID(lang) == SUBLANG_CHINESE_TRADITIONAL || SUBLANGID(lang) == SUBLANG_CHINESE_HONGKONG ||
-               SUBLANGID(lang) == SUBLANG_CHINESE_MACAU ? TW : ZH;
-    case LANG_JAPANESE: return JA;
-    case LANG_KOREAN: return KO;
     case LANG_FRENCH: return FR;
     case LANG_GERMAN: return DE;
     case LANG_SPANISH: return ES;
