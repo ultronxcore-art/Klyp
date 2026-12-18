@@ -356,9 +356,9 @@ FunctionEnd
 !insertmacro LinkTarget "un."
 
 Function UpgradeUninstallLink
-    FindFirst $R2 $R3 "$SMPROGRAMS\sniplite\*.lnk"
+    FindFirst $R2 $R3 "$SMPROGRAMS\Klyp\*.lnk"
     ${DoWhile} $R3 != ""
-        StrCpy $R4 "$SMPROGRAMS\sniplite\$R3"
+        StrCpy $R4 "$SMPROGRAMS\Klyp\$R3"
         Call LinkTarget
         ${If} $R5 == "$INSTDIR\${MAIN}"
         ${AndIf} $R6 == "--uninstall"
@@ -385,20 +385,20 @@ Function un.RemoveLinks
     ${EndIf}
     Push "$SMSTARTUP\sniplite.lnk"
     Call un.RemoveLink
-    System::Call 'kernel32::GetFileAttributesW(w "$SMPROGRAMS\sniplite") i.r0'
+    System::Call 'kernel32::GetFileAttributesW(w "$SMPROGRAMS\Klyp") i.r0'
     IntOp $0 $0 & 0x400
     StrCmp $0 0 0 done
     Push "${LINK}"
     Call un.RemoveLink
     StrCpy $R1 "$INSTDIR\${UNINST}"
-    FindFirst $R2 $R3 "$SMPROGRAMS\sniplite\*.lnk"
+    FindFirst $R2 $R3 "$SMPROGRAMS\Klyp\*.lnk"
     ${DoWhile} $R3 != ""
-        Push "$SMPROGRAMS\sniplite\$R3"
+        Push "$SMPROGRAMS\Klyp\$R3"
         Call un.RemoveLink
         FindNext $R2 $R3
     ${Loop}
     FindClose $R2
-    RMDir "$SMPROGRAMS\sniplite"
+    RMDir "$SMPROGRAMS\Klyp"
 done:
 FunctionEnd
 

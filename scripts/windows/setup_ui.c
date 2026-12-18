@@ -26,8 +26,8 @@ enum { MAX_DIR = 199 };
 X(FONT, "Microsoft YaHei UI", "Microsoft JhengHei UI", "Segoe UI", "Yu Gothic UI", "Malgun Gothic", "Segoe UI",
   "Segoe UI", "Segoe UI")
 X(S_CAPTION,
-  "安装 sniplite", "安裝 sniplite", "Install sniplite", "sniplite のインストール", "sniplite 설치",
-  "Installer sniplite", "sniplite installieren", "Instalar sniplite")
+  "安装 Klyp", "安裝 Klyp", "Install Klyp", "Klyp のインストール", "Klyp 설치",
+  "Installer Klyp", "Klyp installieren", "Instalar Klyp")
 X(S_SUB,
   "极度轻量的快速截图贴图工具", "極度輕量的快速截圖貼圖工具", "A tiny, fast screenshot and pin tool",
   "超軽量で高速なスクリーンショット＆ピン留めツール", "아주 가볍고 빠른 화면 캡처, 고정 도구",
@@ -50,10 +50,10 @@ X(S_OCR,
 X(S_INSTALL, "安装", "安裝", "Install", "インストール", "설치", "Installer", "Installieren", "Instalar")
 X(S_CANCEL, "取消", "取消", "Cancel", "キャンセル", "취소", "Annuler", "Abbrechen", "Cancelar")
 X(S_DONE_OWN,
-  "装好了，sniplite 已在后台运行。", "裝好了，sniplite 已在背景執行。",
-  "Done. sniplite is running in the background.", "完了しました。sniplite はバックグラウンドで実行中です。",
-  "설치 완료. sniplite가 백그라운드에서 실행 중입니다.", "C'est prêt. sniplite tourne en arrière-plan.",
-  "Fertig. sniplite läuft im Hintergrund.", "Listo. sniplite se ejecuta en segundo plano.")
+  "装好了，Klyp 已在后台运行。", "裝好了，Klyp 已在背景執行。",
+  "Done. Klyp is running in the background.", "完了しました。Klyp はバックグラウンドで実行中です。",
+  "설치 완료. Klyp가 백그라운드에서 실행 중입니다.", "C'est prêt. Klyp tourne en arrière-plan.",
+  "Fertig. Klyp läuft im Hintergrund.", "Listo. Klyp se ejecuta en segundo plano.")
 X(S_DONE,
   "装好了，按 F1 截图，按 F3 贴图。", "裝好了，按 F1 截圖，按 F3 貼圖。",
   "Done. Press F1 to capture, F3 to pin.", "完了しました。F1 でキャプチャ、F3 でピン留めできます。",
@@ -69,32 +69,32 @@ X(S_FAILED,
   "Installation fehlgeschlagen: Programmdateien lassen sich nicht schreiben.",
   "Error al instalar: no se pueden escribir los archivos del programa.")
 X(S_BUSY,
-  "sniplite 正在使用中。请先保存当前工作，结束截图、贴图或录屏后重试。",
-  "sniplite 正在使用中。請先儲存目前的工作，結束擷取、貼圖或錄影後再試。",
-  "sniplite is busy. Save your changes and finish any captures, pins or recordings, then try again.",
-  "sniplite は使用中です。変更を保存し、キャプチャやピン留め、録画を終了してからやり直してください。",
-  "sniplite가 사용 중입니다. 변경 내용을 저장하고 캡처, 고정 또는 녹화를 마친 후 다시 시도하세요.",
-  "sniplite est occupé. Enregistrez vos modifications et terminez les captures, épinglages ou enregistrements, puis réessayez.",
-  "sniplite ist beschäftigt. Speichern Sie Ihre Änderungen und beenden Sie Aufnahmen und angeheftete Bilder. Versuchen Sie es erneut.",
-  "sniplite está ocupado. Guarda los cambios y termina las capturas, las imágenes fijadas o las grabaciones antes de volver a intentarlo.")
+  "Klyp 正在使用中。请先保存当前工作，结束截图、贴图或录屏后重试。",
+  "Klyp 正在使用中。請先儲存目前的工作，結束擷取、貼圖或錄影後再試。",
+  "Klyp is busy. Save your changes and finish any captures, pins or recordings, then try again.",
+  "Klyp は使用中です。変更を保存し、キャプチャやピン留め、録画を終了してからやり直してください。",
+  "Klyp가 사용 중입니다. 변경 내용을 저장하고 캡처, 고정 또는 녹화를 마친 후 다시 시도하세요.",
+  "Klyp est occupé. Enregistrez vos modifications et terminez les captures, épinglages ou enregistrements, puis réessayez.",
+  "Klyp ist beschäftigt. Speichern Sie Ihre Änderungen und beenden Sie Aufnahmen und angeheftete Bilder. Versuchen Sie es erneut.",
+  "Klyp está ocupado. Guarda los cambios y termina las capturas, las imágenes fijadas o las grabaciones antes de volver a intentarlo.")
 X(S_WARN_LINKS,
-  "sniplite 已安装，但部分快捷方式无法更新。",
-  "sniplite 已安裝，但部分捷徑無法更新。",
-  "sniplite was installed, but some shortcuts could not be updated.",
-  "sniplite はインストールされましたが、一部のショートカットを更新できませんでした。",
-  "sniplite를 설치했지만 일부 바로 가기를 업데이트하지 못했습니다.",
-  "sniplite a été installé, mais certains raccourcis n’ont pas pu être mis à jour.",
-  "sniplite wurde installiert, aber einige Verknüpfungen konnten nicht aktualisiert werden.",
-  "sniplite se instaló, pero no se pudieron actualizar algunos accesos directos.")
+  "Klyp 已安装，但部分快捷方式无法更新。",
+  "Klyp 已安裝，但部分捷徑無法更新。",
+  "Klyp was installed, but some shortcuts could not be updated.",
+  "Klyp はインストールされましたが、一部のショートカットを更新できませんでした。",
+  "Klyp를 설치했지만 일부 바로 가기를 업데이트하지 못했습니다.",
+  "Klyp a été installé, mais certains raccourcis n’ont pas pu être mis à jour.",
+  "Klyp wurde installiert, aber einige Verknüpfungen konnten nicht aktualisiert werden.",
+  "Klyp se instaló, pero no se pudieron actualizar algunos accesos directos.")
 X(S_WARN_START,
-  "请从安装目录手动启动 sniplite。",
-  "請從安裝目錄手動啟動 sniplite。",
-  "Start sniplite manually from the installation folder.",
-  "インストール先のフォルダーから sniplite を手動で起動してください。",
-  "설치 폴더에서 sniplite를 직접 실행하세요.",
-  "Lancez sniplite manuellement depuis le dossier d’installation.",
-  "Starten Sie sniplite manuell aus dem Installationsordner.",
-  "Inicia sniplite manualmente desde la carpeta de instalación.")
+  "请从安装目录手动启动 Klyp。",
+  "請從安裝目錄手動啟動 Klyp。",
+  "Start Klyp manually from the installation folder.",
+  "インストール先のフォルダーから Klyp を手動で起動してください。",
+  "설치 폴더에서 Klyp를 직접 실행하세요.",
+  "Lancez Klyp manuellement depuis le dossier d’installation.",
+  "Starten Sie Klyp manuell aus dem Installationsordner.",
+  "Inicia Klyp manualmente desde la carpeta de instalación.")
 #undef X
 
 /* Only the leading fields of NSIS's extra_parameters ABI are needed. */
@@ -224,8 +224,8 @@ static INT_PTR CALLBACK dialog_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             SendMessageW(h, WM_SETICON, ICON_SMALL, (LPARAM)s->small);
             SendMessageW(control(h, -1, NULL, SS_ICON, 12, 12, 20, 20), STM_SETICON, (WPARAM)s->icon, 0);
         }
-        lstrcpyW(title, L"sniplite ");
-        lstrcpynW(title + 9, VAR(2), ARRAYSIZE(title) - 9);
+        lstrcpyW(title, L"Klyp ");
+        lstrcpynW(title + 5, VAR(2), ARRAYSIZE(title) - 5);
         HWND heading = control(h, TITLE, title, 0, 42, 11, 180, 14);
         LOGFONTW font;
         if (GetObjectW((HFONT)SendMessageW(h, WM_GETFONT, 0, 0), sizeof font, &font)) {

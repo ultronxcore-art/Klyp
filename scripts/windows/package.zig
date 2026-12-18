@@ -59,23 +59,23 @@ fn resources(b: Build) ![]const u8 {
 
 fn package(b: Build, budget: usize, nsis: []const u8) !void {
     try b.out.createDirPath(b.io, "ocr-build");
-    const plain = "bin/sniplite.exe";
+    const plain = "bin/Klyp.exe";
     const app = try b.out.readFileAlloc(b.io, plain, b.arena, .limited(max_archive));
-    if (app.len > budget) std.log.warn("sniplite.exe exceeds the size target ({d} > {d} bytes)", .{ app.len, budget });
+    if (app.len > budget) std.log.warn("Klyp.exe exceeds the size target ({d} > {d} bytes)", .{ app.len, budget });
     const data = try b.resources();
     var archive = try Archive.init(b.arena, data);
-    try archive.add("sniplite.exe", app);
+    try archive.add("Klyp.exe", app);
     const bytes = try archive.finish();
     if (app.len + bytes.len > max_archive) return error.PackageTooLarge;
     try b.installer(nsis, plain);
     try b.out.createDirPath(b.io, "packages");
-    var portable = try b.out.createFileAtomic(b.io, "packages/sniplite-ocr.exe", .{ .replace = true });
+    var portable = try b.out.createFileAtomic(b.io, "packages/Klyp-ocr.exe", .{ .replace = true });
     defer portable.deinit(b.io);
     try portable.file.writeStreamingAll(b.io, app);
     try portable.file.writeStreamingAll(b.io, bytes);
-    try b.out.copyFile(plain, b.out, "packages/sniplite.exe", b.io, .{});
+    try b.out.copyFile(plain, b.out, "packages/Klyp.exe", b.io, .{});
     try portable.replace(b.io);
-    const setup = "sniplite_win_setup_amd64.exe";
+    const setup = "Klyp_win_setup_amd64.exe";
     try b.out.rename("ocr-build/" ++ setup, b.out, "packages/" ++ setup, b.io);
 }
 
