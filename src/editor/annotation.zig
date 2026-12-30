@@ -47,7 +47,6 @@ pub const Annotation = struct {
     fill_style: FillStyle = .outline,
     line_style: LineStyle = .solid,
     uniform_arrow: bool = false,
-    bend: Point = .{},
     text_style: u8 = 0,
     lens_zoom_milli: i32 = 3000,
     lens_at: ?Point = null,
@@ -261,13 +260,6 @@ pub const Annotation = struct {
         return .{ .left = self.start.x, .top = self.start.y, .right = self.end.x, .bottom = self.end.y };
     }
 
-    // Keep the middle of even a very short label available for caret placement.
-    pub fn text_interior(self: *const Annotation, p: Point, scale: f32) bool {
-        const box = self.text_box();
-        const inset = @min(@as(i32, @intFromFloat(@round(2 * scale))), @divTrunc(@min(box.width(), box.height()), 4));
-        return box.inflate(-inset).contains(p.x, p.y);
-    }
-
     // Measure the prefix in the same face, weight and scale as the annotation.
     pub fn text_x(self: *const Annotation, platform: *const types.Platform, scale: f32, offset: usize) i32 {
         const start = self.line_start(offset);
@@ -295,17 +287,7 @@ pub const Annotation = struct {
 
         switch (self.tool) {
             // Tapered wings extend farther than the shaft on heavy arrows.
-            .line, .arrow => {
-                var r = Rect.from_corners(self.start, self.end);
-                const dx = @divTrunc(9 * self.bend.x, 8);
-                const dy = @divTrunc(9 * self.bend.y, 8);
-                r.left += @min(0, dx);
-                r.top += @min(0, dy);
-                r.right += @max(0, dx);
-                r.bottom += @max(0, dy);
-                const margin = if (self.tool == .line) pad else @max(11, pad + @as(i32, @intFromFloat(@ceil(sw))));
-                return r.inflate(margin);
-            },
+            .arrow => return Rect.from_corners(self.start, self.end).inflate(pad + @as(i32, @intFromFloat(@ceil(sw)))),
             .pen, .marker => {
                 if (self.stroke_points.items.len < 2) return .{};
                 return Rect.from_corners(self.start, self.end).inflate(pad);
@@ -440,40 +422,16 @@ pub const Annotation = struct {
     pub fn grab_radius(self: *const Annotation, limit: u32) u32 {
         const w = @abs(self.end.x - self.start.x);
         const h = @abs(self.end.y - self.start.y);
-        const span = if (self.tool.is_segment()) @max(w, h) else @min(w, h);
+        const span = if (self.tool == .line or self.tool == .arrow) @max(w, h) else @min(w, h);
         return @min(limit, @max(1, span / 6));
     }
 
-    pub fn bend_handle(self: *const Annotation) Point {
-        return .{
-            .x = self.start.x + @divTrunc(self.end.x - self.start.x, 3) + self.bend.x,
-            .y = self.start.y + @divTrunc(self.end.y - self.start.y, 3) + self.bend.y,
-        };
-    }
-
-    fn stroke_kind(self: *const Annotation) draw.StrokeKind {
-        if (self.tool == .line) return .line;
-        return if (self.uniform_arrow) .uniform_arrow else .tapered_arrow;
-    }
-
-    fn is_bent(self: *const Annotation) bool {
-        return self.bend.x != 0 or self.bend.y != 0;
-    }
-
-    // Avoid overlapping the endpoints on short straight segments.
-    fn show_bend_handle(self: *const Annotation) bool {
-        return self.is_bent() or @max(@abs(self.end.x - self.start.x), @abs(self.end.y - self.start.y)) >= 36;
-    }
-
+    // Test whether (px, py) grabs the start or end handle of a picked line/arrow.
     pub fn hit_endpoint(self: *const Annotation, px: i32, py: i32, limit: u32) GrabPart {
-        if (!self.tool.is_segment()) return .body;
+        if (self.tool != .line and self.tool != .arrow) return .body;
         const tol = self.grab_radius(limit);
         if (@abs(px - self.start.x) <= tol and @abs(py - self.start.y) <= tol) return .start_point;
         if (@abs(px - self.end.x) <= tol and @abs(py - self.end.y) <= tol) return .end_point;
-        if (self.show_bend_handle()) {
-            const handle = self.bend_handle();
-            if (@abs(px - handle.x) <= tol and @abs(py - handle.y) <= tol) return .bend;
-        }
         return .body;
     }
 
@@ -522,33 +480,29 @@ pub const Annotation = struct {
                 const gy = 2 * dy * iy;
                 return @abs(f) <= @max(tol, half + 0.5) * @sqrt(gx * gx + gy * gy);
             },
-            .line, .arrow => {
-                if (self.is_bent()) {
-                    const path = draw.StrokePath.init(self.start, self.end, self.bend);
-                    return path.hit(pxf + 0.5, pyf + 0.5, self.effective_stroke_px(scale), self.stroke_kind(), @backingInt(self.line_style), tol);
-                }
-                if (self.tool == .line) {
-                    const d2 = draw.point_to_segment_dist_sq(
-                        pxf,
-                        pyf,
-                        @floatFromInt(self.start.x),
-                        @floatFromInt(self.start.y),
-                        @floatFromInt(self.end.x),
-                        @floatFromInt(self.end.y),
-                    );
-                    const reach = tol + self.effective_stroke_px(scale) * 0.5;
-                    return d2 <= reach * reach;
-                }
+            .arrow => {
                 const dx: f32 = @floatFromInt(self.end.x - self.start.x);
                 const dy: f32 = @floatFromInt(self.end.y - self.start.y);
                 const len = @sqrt(dx * dx + dy * dy);
                 if (len < 1) return false;
-                const shape = draw.StrokeShape.init(len, self.effective_stroke_px(scale), self.stroke_kind(), @backingInt(self.line_style));
+                const shape = draw.ArrowShape.init(len, self.effective_stroke_px(scale), self.uniform_arrow, @backingInt(self.line_style));
                 const rx = pxf + 0.5 - @as(f32, @floatFromInt(self.start.x));
                 const ry = pyf + 0.5 - @as(f32, @floatFromInt(self.start.y));
                 const along = (dx * rx + dy * ry) / len;
                 const side = @abs(dx * ry - dy * rx) / len;
                 return side <= shape.pad + tol and shape.coverage_px(along, side) >= -tol;
+            },
+            .line => {
+                const d2 = draw.point_to_segment_dist_sq(
+                    pxf,
+                    pyf,
+                    @floatFromInt(self.start.x),
+                    @floatFromInt(self.start.y),
+                    @floatFromInt(self.end.x),
+                    @floatFromInt(self.end.y),
+                );
+                const reach = tol + self.effective_stroke_px(scale) * 0.5;
+                return d2 <= reach * reach;
             },
             .pen, .marker => {
                 const pts = self.stroke_points.items;
@@ -584,9 +538,11 @@ pub const Annotation = struct {
                 return dx * dx + dy * dy <= r * r;
             },
             .text => {
-                // Allow a grab just outside all four sides of the visible frame.
-                const frame = self.handle_box(scale) orelse return false;
-                return frame.inflate(@intFromFloat(@round(3 * scale))).contains(px, py);
+                // Let the ends of a short word be grabbed from the side without
+                // stealing the line below it from the I-beam.
+                const pad: i32 = @intFromFloat(@round(3 * scale));
+                const r = self.text_box();
+                return !r.is_empty() and py >= r.top and py < r.bottom and px >= r.left - pad and px < r.right + pad;
             },
             .none => return false,
         }
@@ -603,7 +559,7 @@ pub const Annotation = struct {
         // Wide strokes still use the bounded scanline buffer. Split the
         // destination clip, never the source path or the layer's opacity.
         if (dst.clip.width() > draw.MAX_SCAN_WIDTH) switch (self.tool) {
-            .pen, .marker, .line, .arrow, .ellipse, .star => {
+            .pen, .marker, .line, .ellipse, .star => {
                 var tile = dst.*;
                 while (tile.clip.left < dst.clip.right) {
                     tile.clip.right = @min(dst.clip.right, tile.clip.left + draw.MAX_SCAN_WIDTH);
@@ -653,20 +609,32 @@ pub const Annotation = struct {
                 const r = Rect.from_corners(self.start, self.end);
                 draw.draw_star(dst, r, sw, self.color_rgb, stroke_col, self.alpha, @backingInt(self.fill_style));
             },
-            .line, .arrow => {
-                const pattern = @backingInt(self.line_style);
-                if (self.is_bent()) {
-                    const path = draw.StrokePath.init(self.start, self.end, self.bend);
-                    return path.paint(dst, self.bounds(scale), sw, self.color_rgb, self.alpha, self.stroke_kind(), pattern);
-                }
-                const x0: f32 = @floatFromInt(self.start.x);
-                const y0: f32 = @floatFromInt(self.start.y);
-                const x1: f32 = @floatFromInt(self.end.x);
-                const y1: f32 = @floatFromInt(self.end.y);
-                if (self.tool == .line)
-                    draw.draw_styled_line(dst, x0, y0, x1, y1, sw, self.color_rgb, self.alpha, pattern)
-                else
-                    draw.draw_arrow(dst, x0, y0, x1, y1, sw, self.color_rgb, self.alpha, self.uniform_arrow, pattern);
+            .line => {
+                draw.draw_styled_line(
+                    dst,
+                    @floatFromInt(self.start.x),
+                    @floatFromInt(self.start.y),
+                    @floatFromInt(self.end.x),
+                    @floatFromInt(self.end.y),
+                    sw,
+                    self.color_rgb,
+                    self.alpha,
+                    @backingInt(self.line_style),
+                );
+            },
+            .arrow => {
+                draw.draw_arrow(
+                    dst,
+                    @floatFromInt(self.start.x),
+                    @floatFromInt(self.start.y),
+                    @floatFromInt(self.end.x),
+                    @floatFromInt(self.end.y),
+                    sw,
+                    self.color_rgb,
+                    self.alpha,
+                    self.uniform_arrow,
+                    @backingInt(self.line_style),
+                );
             },
             .pen => {
                 draw.draw_polyline(dst, self.stroke_points.items, sw, self.color_rgb, self.alpha, false);
@@ -738,16 +706,11 @@ pub const Annotation = struct {
     // Draw picked annotation selection handles (endpoint circles or corner box).
     pub fn render_pick_handles(self: *const Annotation, dst: *const draw.Surface, scale: f32) void {
         const rad = @max(4.0 * scale, 4.0);
-        if (self.tool.is_segment()) {
+        if (self.tool == .line or self.tool == .arrow) {
             draw.draw_disc(dst, @floatFromInt(self.start.x), @floatFromInt(self.start.y), rad + 1.0, 0xFFFFFF, 255);
             draw.draw_disc(dst, @floatFromInt(self.start.x), @floatFromInt(self.start.y), rad - 1.0, 0x1A8CFF, 255);
             draw.draw_disc(dst, @floatFromInt(self.end.x), @floatFromInt(self.end.y), rad + 1.0, 0xFFFFFF, 255);
             draw.draw_disc(dst, @floatFromInt(self.end.x), @floatFromInt(self.end.y), rad - 1.0, 0x1A8CFF, 255);
-            if (self.show_bend_handle()) {
-                const p = self.bend_handle();
-                draw.draw_disc(dst, @floatFromInt(p.x), @floatFromInt(p.y), rad + 1, 0x1A8CFF, 255);
-                draw.draw_disc(dst, @floatFromInt(p.x), @floatFromInt(p.y), rad - 1, 0xFFFFFF, 255);
-            }
         } else if (self.handle_box(scale)) |box| {
             if (self.tool == .text) draw.draw_frame(dst, box, 1, 0x1A8CFF, 200);
             for (box_handles(box), 0..) |p, i| {

@@ -20,7 +20,7 @@ pub const Status = enum(u32) {
     install_error,
 };
 
-const tag_prefix = "https://github.com/MrTangLuyao/sniplite/releases/tag/";
+const tag_prefix = "https://github.com/ultronxcore-art/Klyp/releases/tag/";
 
 // Reject prereleases, trailing paths and oversized version components.
 fn parse(text: []const u8) ?u64 {
@@ -43,34 +43,13 @@ fn parse(text: []const u8) ?u64 {
 // The console can check the same release without opening a profile or
 // initializing a GUI. Only validated tags are returned to either host.
 pub fn check_release(location: []const u8, result: *[24]u8) Status {
-    return check_from(config.version, location, result);
-}
-
-fn check_from(comptime current: []const u8, location: []const u8, result: *[24]u8) Status {
     result[0] = 0;
     if (!std.mem.startsWith(u8, location, tag_prefix ++ "v")) return .invalid;
     const tag = location[tag_prefix.len..];
     const remote = parse(tag[1..]) orelse return .invalid;
     @memcpy(result[0..tag.len], tag);
     result[tag.len] = 0;
-    return if (remote <= comptime parse(current).?) .latest else .available;
-}
-
-test "stable upgrades compare numeric versions and preserve the exact download tag" {
-    var tag: [24]u8 = undefined;
-    const expect = std.testing.expect;
-    try expect(check_from("1.7.6", tag_prefix ++ "v2.0", &tag) == .available);
-    for ([_][]const u8{ "v2.1", "v2.1.0", "v2.0.1", "v2.10" }) |next| {
-        var url: [96]u8 = undefined;
-        const location = try std.fmt.bufPrint(&url, "{s}{s}", .{ tag_prefix, next });
-        try expect(check_from("2.0", location, &tag) == .available);
-        try std.testing.expectEqualStrings(next, std.mem.sliceTo(&tag, 0));
-    }
-    try expect(check_from("2.9", tag_prefix ++ "v2.10", &tag) == .available);
-    try expect(check_from("2.1", tag_prefix ++ "v2.1.0", &tag) == .latest);
-    try expect(check_from("2.1", tag_prefix ++ "v2.0", &tag) == .latest);
-    try expect(check_from("2.0", tag_prefix ++ "v2.1-rc1", &tag) == .invalid);
-    try expect(tag[0] == 0);
+    return if (remote <= comptime parse(config.version).?) .latest else .available;
 }
 
 pub const State = struct {
@@ -117,8 +96,27 @@ pub const State = struct {
 
 // Require strings and integer sizes exactly as GitHub sends them. General
 // coercions from arrays of numbers or floating point pull in f128 helpers.
-const Text = @import("strict_json.zig").Text;
-const Size = @import("strict_json.zig").Size;
+const Text = struct {
+    bytes: []const u8,
+
+    pub fn jsonParse(allocator: std.mem.Allocator, source: anytype, _: std.json.ParseOptions) !Text {
+        return switch (try source.nextAlloc(allocator, .alloc_if_needed)) {
+            inline .string, .allocated_string => |s| .{ .bytes = s },
+            else => error.UnexpectedToken,
+        };
+    }
+};
+
+const Size = struct {
+    bytes: u32,
+
+    pub fn jsonParse(_: std.mem.Allocator, source: anytype, _: std.json.ParseOptions) !Size {
+        return switch (try source.next()) {
+            .number => |n| .{ .bytes = try std.fmt.parseInt(u32, n, 10) },
+            else => error.UnexpectedToken,
+        };
+    }
+};
 
 // Only use GitHub's digest for the exact tag and platform. Download locations
 // are constructed locally, never taken from release notes or JSON links.

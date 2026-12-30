@@ -314,7 +314,7 @@ bool shot_wgc_read(HdrWgc *c, Img *img, const RECT *area, UINT first_wait, bool 
     if ((LONG)w != area->right - area->left || (LONG)h != area->bottom - area->top)
         return false;
     /* The cache holds SDR only. A new HDR consumer needs the original texture. */
-    bool changed = !EqualRect(area, &c->area) || img->hdr_out;
+    bool changed = !EqualRect(area, &c->area) || (img->hdr_out && !*img->hdr_out);
     ULONGLONG now = GetTickCount64();
     if (now - c->checked >= 500) {
         UINT white = shot_active_hdr_white(c->name, c->confirmed_hdr);
@@ -358,8 +358,8 @@ bool shot_wgc_read(HdrWgc *c, Img *img, const RECT *area, UINT first_wait, bool 
         release(c->stage);
         c->stage = NULL;
         mem_free(c->clean);
-        c->clean = img->hdr_out ? NULL : mem_alloc((size_t)w * h * 4);
-        if (!img->hdr_out && !c->clean)
+        c->clean = mem_alloc((size_t)w * h * 4);
+        if (!c->clean)
             return false;
         D3D11_TEXTURE2D_DESC d = {.Width = w,
                                   .Height = h,
@@ -382,15 +382,13 @@ bool shot_wgc_read(HdrWgc *c, Img *img, const RECT *area, UINT first_wait, bool 
         D3D11_MAPPED_SUBRESOURCE map;
         if (FAILED(ID3D11DeviceContext_Map(c->ctx, (ID3D11Resource *)c->stage, 0, D3D11_MAP_READ, 0, &map)))
             return false;
-        /* One-shot screenshots need no cache for the next video frame. */
-        uint32_t *dst = img->hdr_out ? img->px : c->clean;
         bool ok = map.RowPitch / 8 >= w && (repeat_on_resize || !shot_hdr_blank(map.pData, map.RowPitch, w, h)) &&
-                  shot_scrgb_to_bgra(&c->transfer, dst, w, map.pData, map.RowPitch, w, h, c->white);
-        if (ok && img->hdr_out && win_retain_hdr(img->hdr_out, c->ctx, c->stage, &map, c->white))
-            return true;
+                  shot_scrgb_to_bgra(&c->transfer, c->clean, w, map.pData, map.RowPitch, w, h, c->white);
+        if (ok && img->hdr_out && !*img->hdr_out)
+            *img->hdr_out = shot_copy_hdr(map.pData, map.RowPitch, w, h);
         ID3D11DeviceContext_Unmap(c->ctx, (ID3D11Resource *)c->stage, 0);
-        if (!ok || img->hdr_out)
-            return ok;
+        if (!ok)
+            return false;
         c->area = *area;
     }
     memcpy(img->px, c->clean, (size_t)w * h * 4);

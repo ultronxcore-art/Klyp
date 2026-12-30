@@ -1,27 +1,22 @@
 <div align="center">
 
-<img src="pics/icon.png" width="96" alt="sniplite icon">
+<img src="pics/icon.png" width="96" alt="Klyp icon">
 
-# sniplite
+# Klyp
 
-**A lightweight, fast tool for screenshots and pinning**
+**Ultra-light, blazing-fast screenshot and pin tool**
 
-[![English](https://img.shields.io/badge/English-1677e5?style=flat-square)](README.md) [![简体中文](https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-eaeef2?style=flat-square)](docs/README.zh-CN.md) [![繁體中文](https://img.shields.io/badge/%E7%B9%81%E9%AB%94%E4%B8%AD%E6%96%87-eaeef2?style=flat-square)](docs/README.zh-TW.md) [![日本語](https://img.shields.io/badge/%E6%97%A5%E6%9C%AC%E8%AA%9E-eaeef2?style=flat-square)](docs/README.ja.md) [![한국어](https://img.shields.io/badge/%ED%95%9C%EA%B5%AD%EC%96%B4-eaeef2?style=flat-square)](docs/README.ko.md) [![Français](https://img.shields.io/badge/Fran%C3%A7ais-eaeef2?style=flat-square)](docs/README.fr.md) [![Deutsch](https://img.shields.io/badge/Deutsch-eaeef2?style=flat-square)](docs/README.de.md) [![Español](https://img.shields.io/badge/Espa%C3%B1ol-eaeef2?style=flat-square)](docs/README.es.md)
+[![English](https://img.shields.io/badge/English-1677e5?style=flat-square)](README.md) [![Français](https://img.shields.io/badge/Fran%C3%A7ais-eaeef2?style=flat-square)](docs/README.fr.md) [![Deutsch](https://img.shields.io/badge/Deutsch-eaeef2?style=flat-square)](docs/README.de.md) [![Español](https://img.shields.io/badge/Espa%C3%B1ol-eaeef2?style=flat-square)](docs/README.es.md)
 
-[![version](https://img.shields.io/github/v/release/MrTangLuyao/sniplite?label=version&style=flat-square&color=1677e5)](https://github.com/MrTangLuyao/sniplite/releases) [![system](https://img.shields.io/badge/system-Windows%20%2F%20macOS-3b82f6?style=flat-square)](#download) [![license](https://img.shields.io/badge/license-MIT-3b82f6?style=flat-square)](LICENSE)
+[![version](https://img.shields.io/github/v/tag/ultronxcore-art/Klyp?sort=date&label=version&style=flat-square&color=1677e5)](https://github.com/ultronxcore-art/Klyp/releases) [![system](https://img.shields.io/badge/system-Windows%2010%20%2F%2011-3b82f6?style=flat-square)](#download) [![license](https://img.shields.io/badge/license-MIT-3b82f6?style=flat-square)](LICENSE)
 
-<a href="https://trendshift.io/repositories/360581" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/360581/weekly?language=Assembly" alt="Trendshift, Assembly repository of the week" width="250" height="55"></a>
-<a href="https://trendshift.io/repositories/360581" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/360581/daily?language=Assembly" alt="Trendshift, Assembly repository of the day" width="250" height="55"></a>
-
-[**Download**](#download) | [Default shortcuts](#default-shortcuts) | [Changelog](changelog.md)
-
-<a href="pics/sniplite-2.0.webp"><img src="pics/sniplite-2.0.webp" width="100%" alt="What’s new in sniplite 2.0"></a>
+[**Download**](#download) | [Basic shortcuts](#basic-shortcuts) | [Performance](#performance)
 
 <img src="pics/demo-edit.png" alt="Select an area and draw circles, arrows, text and numbers right on it" width="66%">
 <br>
-<img src="pics/demo-select.png" alt="Before a capture, the window or control under the mouse is found for you. The magnifier shows pixels and colors" width="32.5%"> <img src="pics/demo-pin.png" alt="Pin a screenshot or text on top of the screen. The wheel zooms" width="32.5%">
+<img src="pics/demo-select.png" alt="Before a capture, the window or control under the mouse is found for you; the magnifier shows pixels and colors" width="32.5%"> <img src="pics/demo-pin.png" alt="Pin a screenshot or text on top of the screen; the wheel zooms" width="32.5%">
 <br>
-<img src="pics/demo-ocr.png" alt="Read the text of what you select. A table keeps its columns" width="66%">
+<img src="pics/demo-ocr.png" alt="Read the text of what you select; a table keeps its columns" width="66%">
 <br>
 <img src="pics/demo-long.png" alt="Scroll a page and it is stitched into one long screenshot" width="66%">
 
@@ -29,96 +24,101 @@
 
 ## Features
 
-- **Fast** Low-level optimizations for each platform keep screen capture fast.
-- **Lightweight** The `portable_extreme` download is under 500 KiB and needs no extra runtime.
-- **Capture** Select a region, window or control, capture across displays or scroll through a long page.
-- **Annotate** Add arrows, text or mosaics and edit them later.
-- **Pin** Keep images or text on top, scroll to zoom and press `Space` to edit.
-- **Pick colors** Click any pixel to copy its HEX or RGB value.
-- **OCR** Read text and tables from images offline.
-- **Record** Record a region as MP4 or GIF, or as WMV on Windows.
-- **MCP** Capture and annotate images with 15 built-in MCP tools.
-- **Command line** Use scripts to take screenshots, read text or record video.
-- **Languages** Choose from eight languages or follow the system setting.
+- **Fast**: Tuned for modern x86_64 CPUs and modern Windows, making full use of both
+- **Light**: Always targets under 500 KiB for the core binary — zero extra runtimes
+- **Pin**: Pin screenshots or text on top of any window, zoom with the scroll wheel
+- **Annotate**: Arrows, shapes, text, mosaic, spotlight, magnifier, color picker
+- **Edit**: Re-edit existing annotations and reorder layers
+- **OCR**: Offline text and table recognition (optional)
+- **Long screenshot**: Auto-scrolls and stitches pages on the fly
+- **Record**: Record any region to MP4, WMV, or GIF
+- **Clean**: Free, open source, no ads, no telemetry
+- **Multilingual**: 8 built-in languages, follows Windows by default
 
 > [!IMPORTANT]
-> Many of sniplite’s interactions were inspired by Snipaste. Thanks to its developer for making screen capture feel so natural.
+> Many interactions in this project are borrowed from Snipaste — its UX is simply too good. Huge respect to the Snipaste developer.
 
 ## Download
 
-Windows 10 2004+ / 11 (x64)　|　macOS 14+ (Apple silicon / Intel)
+Grab the installer or portable build from [Releases](https://github.com/ultronxcore-art/Klyp/releases/latest).
 
-Update the installed edition in the app or download a new portable copy from [Releases](https://github.com/MrTangLuyao/sniplite/releases/latest).
+- **Standard installer**: `Klyp_win_setup_amd64.exe`
+- **Portable**: `Klyp.exe`
 
-| Edition | Recording | OCR | MCP | In-app updates |
-| --- | --- | --- | --- | --- |
-| Installer | Yes | PP-OCR on demand | Yes | Yes |
-| Portable `portable_full` | Yes | PP-OCRv6 Tiny included | Yes | No |
-| Portable `portable_standard` | Yes | No | No | No |
-| Portable `portable_extreme` | No | No | No | No |
+New Klyp packages do not ship or download an OCR module. Windows can still use an existing local module after checking its pinned hashes.
 
-If you use sniplite 1.7.0 or 1.7.1 on Windows, run the installer once in the original folder.
+## Compatibility
 
-On Mac, drag sniplite to Applications, open it and allow Screen Recording.
+- **OS**: Windows 10 2004+
+- **Architecture**: x86-64 (amd64) only
+- **Display**: Multi-monitor, mixed-DPI scaling, and HDR
+- **Dependencies**: Zero extra runtimes
+- **Limitations**: Records one monitor at a time; DRM-protected content is not supported
 
-Online OCR sends images to the selected service, as explained in the [OCR guide](docs/ocr.md).
+## Basic shortcuts
 
-## Default shortcuts
+| Key | Action |
+| --- | --- |
+| `F1` | Capture |
+| `F3` | Pin clipboard image or text |
+| `Shift+F3` | Hide / show all pins |
+| `F4` | Capture & OCR (requires OCR module) |
+| `Enter` | Copy capture |
+| `Ctrl+S` | Save capture |
+| `Ctrl+T` / `Middle click` | Pin directly |
+| `Ctrl+L` | Long screenshot |
+| `Ctrl+Shift+R` | Record screen (MP4 / WMV / GIF) |
+| `Esc` | Cancel |
 
-| Action | Windows | macOS |
-| --- | --- | --- |
-| Start a capture | `F1` | `F1` |
-| Save the display under the pointer | `Shift+F1` | `Shift+F1` |
-| Pin an image or text from the clipboard | `F3` | `F3` |
-| Hide or show all pins | `Shift+F3` | `Shift+F3` |
-| Select an area for OCR | `F4` | `F4` |
-| Recognize text and copy it | `Shift+F4` | `Shift+F4` |
-| Select a recording area or stop recording (global) | `Ctrl+Shift+R` | `Ctrl+Shift+R` |
-| Copy the selection | `Enter` | `Return` |
-| Save the selection | `Ctrl+S` | `Cmd+S` |
-| Pin the selection | `Ctrl+T` | `Cmd+T` |
-| Start a scrolling capture | `Ctrl+L` | `Cmd+L` |
-| Record the selection | `Ctrl+Shift+R` | `Cmd+Shift+R` |
-| Edit a pinned image | `Space` | `Space` |
-| Cancel | `Esc` | `Esc` |
+Right-click the tray icon → **Settings** for more shortcuts and options. Most shortcuts can be remapped.
 
-Open **Preferences > Hotkeys** from the Windows system tray or the Mac menu bar to customize shortcuts. On some Mac keyboards, hold `Fn` to use the function keys.
+<img src="pics/ui/en.png" alt="Klyp Settings" width="66%">
 
-<img src="pics/ui/en.png" alt="sniplite preferences" width="66%">
+## Command line
 
-## History
-
-At the start of a capture, press `R` to restore the last selection or `PgUp` to open history.
-
-Hover over a pin and use `PgUp` and `PgDn` to browse, then press `Esc` to return to the original.
-
-You can also hold `Alt` (`Option` on Mac) and press `↑` or `↓`.
-
-## Command line and MCP
+Works from terminals or scripts in both installed and portable builds. Run `Klyp help` for usage.
 
 | Command | Action |
 | --- | --- |
-| `sniplite capture` | Start a capture |
-| `sniplite pin` | Pin the clipboard contents |
-| `sniplite pick` | Open the color picker |
-| `sniplite ocr` | Select an area for OCR |
-| `sniplite record select` | Select a recording area |
-| `sniplite mcp config` | Print the MCP configuration |
-| `sniplite ocr image.png --json` | Read text from an image and return JSON |
-| `sniplite capture --full --out shot.png` | Save a full-screen capture |
-| `sniplite capture --rect 0,0,800,600 --pin` | Capture and pin a region |
+| `Klyp capture` | Interactive capture (same as `F1`) |
+| `Klyp capture --full --out a.png` | Headless full-screen capture to file |
+| `Klyp capture --rect 0,0,800,600` | Headless region capture to clipboard |
+| `Klyp capture --wait --once` | Wait until done; quit afterwards if not already running |
+| `Klyp pin [image]` | Pin an image (or clipboard if omitted) |
+| `Klyp pick` | Open color picker |
+| `Klyp ocr [--copy]` | Select area for OCR (`--copy` copies right away) |
+| `Klyp settings [page]` | Open Settings (`ocr`, `hotkeys`, `record`, etc.) |
+| `Klyp update [--install]` | Check for updates (`--install` updates automatically) |
+| `Klyp status` / `quit` / `version` | Status / quit / version |
 
-Run `sniplite help` for all commands or see the [automation guide](docs/automation.md) for examples.
+<sub>CLI support will keep expanding in future releases.</sub>
+
+- **Mix outputs**: `capture` lets you combine `--out <file|dir>`, `--clip`, and `--pin`
+- **Script-friendly**: Supports `--json` output and standard exit codes (`0` ok, `6` cancelled, etc.)
+- **One-off switch**: `Klyp start --gdi` for low-memory capture; `--dxgi` to switch back to fast mode
+
+## Performance
+
+| Tool | Download | Idle memory | Hotkey to ready |
+| --- | --- | --- | --- |
+| **Klyp** | 0.4 MB | 11 MB | 12 ms |
+| Snipaste 2.11.3 | 19 MB | 50 MB | 121 ms |
+| PixPin 3.6.6 | 66 MB | 31 MB | 142 ms |
+| Greenshot 1.3.328 | 4 MB | 16 MB | 252 ms |
+| Flameshot 15.0.0 | 18 MB | 6 MB | N/A |
+| ShareX 22.4.0 | 139 MB | 58 MB | N/A |
+
+<sub>Casual benchmark — for reference only.</sub>
 
 ## Build
 
-Install Zig 0.17.1 and run `zig build` in the project root to get the executable in `zig-out/bin`.
-
-Use `zig build test` for tests and `zig build package` for packaging. The [build guide](docs/architecture.md#building) lists the tools you need.
+Install [Zig](https://ziglang.org/) and [NSIS 3 Unicode](https://nsis.sourceforge.io/), then run `zig build package`.
 
 ## License
 
-sniplite is available under the [MIT License](LICENSE). The optional [offline OCR package](https://github.com/MrTangLuyao/sniplite-ocr) uses the following components.
+Open source under the [MIT](LICENSE) License.
 
-- [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT) and, on Windows, the [VC++ runtime](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files).
-- [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) models (Apache 2.0) converted to ONNX by [RapidOCR](https://github.com/RapidAI/RapidOCR).
+The core binary only uses Windows system libraries. The optional offline OCR module includes:
+
+- [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT) and the [VC++ runtime](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files)
+- [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) PP-OCRv6 models (Apache 2.0), ONNX conversion from [RapidOCR](https://github.com/RapidAI/RapidOCR)

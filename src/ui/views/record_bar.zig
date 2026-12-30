@@ -56,7 +56,6 @@ pub fn saved(l: Locale, buf: *[256]u8, interrupted: bool, active: i32, missing: 
 fn control_hint(b: *const Bar, id: Control, l: Locale, shortcut: bool) []const u8 {
     return switch (id) {
         .format => if (config.RecFormat.wmv.available()) "MP4 / WMV / GIF" else "MP4 / GIF",
-        .hdr => l.tr(.rec_hdr_hint),
         .fps => "FPS",
         .audio => audio_label(l, b.audio),
         .cursor => l.tr(.record_cursor),
@@ -131,16 +130,16 @@ pub fn layout(b: *const Bar, scale: f32, x: i32, y: i32, pixels: ?[*]u32, platfo
     const fmt = switch (b.format) {
         .gif => "GIF",
         .wmv => "WMV",
-        .mp4 => if (!b.live) "MP4" else if (b.hdr) "MP4 HDR" else "MP4 SDR",
+        .mp4 => "MP4",
     };
-    const ready = [_]Control{ .format, .hdr, .fps, .audio, .cursor, .click, .timer, .start, .cancel };
+    const ready = [_]Control{ .format, .fps, .audio, .cursor, .click, .timer, .start, .cancel };
     const live = [_]Control{ .cursor, .mute, .pause, .discard, .stop };
     const controls: []const Control = if (b.live) &live else &ready;
     const side = px(30, scale);
     const pad = px(4, scale);
     const h = side + 2 * pad;
     const caption = if (b.live) px(188, scale) else px(76, scale);
-    var cells: [ready.len]Rect = @splat(.{});
+    var cells: [8]Rect = @splat(.{});
     var sep: [3]i32 = @splat(0);
     var n: usize = 0;
     const l = Locale{ .language = cfg.active_language() };
@@ -154,7 +153,6 @@ pub fn layout(b: *const Bar, scale: f32, x: i32, y: i32, pixels: ?[*]u32, platfo
         }
         const w = switch (id) {
             .format => px(42, scale),
-            .hdr => px(38, scale),
             .fps => px(50, scale),
             .audio => px(76, scale),
             else => side,
@@ -189,7 +187,6 @@ pub fn layout(b: *const Bar, scale: f32, x: i32, y: i32, pixels: ?[*]u32, platfo
         if (r.is_empty()) continue;
         const inactive = disabled(b, id);
         const on = switch (id) {
-            .hdr => b.hdr,
             .cursor => b.cursor,
             .click => b.clicks,
             .audio => b.audio != 0,
@@ -244,7 +241,6 @@ pub fn layout(b: *const Bar, scale: f32, x: i32, y: i32, pixels: ?[*]u32, platfo
         }
         const txt: []const u8 = switch (id) {
             .format => fmt,
-            .hdr => if (b.hdr) "HDR" else "SDR",
             .fps => std.fmt.bufPrint(&buf, "{d} fps", .{b.fps}) catch "",
             .timer => std.fmt.bufPrint(&buf, "{d}s", .{b.countdown}) catch "",
             else => unreachable,

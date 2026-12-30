@@ -16,11 +16,6 @@ pub const RecFormat = enum(i32) {
         return @backingInt(self) < count;
     }
 
-    // ScreenCaptureKit draws click rings only into BGRA frames.
-    pub fn click_effects(self: RecFormat, hdr: bool) bool {
-        return !(@import("builtin").os.tag == .macos and self == .mp4 and hdr);
-    }
-
     pub fn next(self: RecFormat) RecFormat {
         return switch (self) {
             .mp4 => if (RecFormat.wmv.available()) .wmv else .gif,

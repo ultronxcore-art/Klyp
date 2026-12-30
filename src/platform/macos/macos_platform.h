@@ -49,9 +49,6 @@ typedef struct {
         int32_t display;
         snip_rect_t rect;
     } frozen;
-    /* The last native crop and its SDR rendition belong to one output. */
-    CGImageRef output_image;
-    uint64_t output_serial;
     void *pin_windows;
     BOOL pins_hidden;
     snip_hotkey_t editor_toggle;
@@ -75,34 +72,21 @@ bool macos_has_screen_permission(macos_context_t *mac);
 bool macos_has_accessibility_permission(void);
 NSView *macos_permission_view(NSRect frame);
 void macos_preferences_refresh(void);
-void macos_download(NSURLSessionDownloadTask *task, unsigned kind, uint32_t size);
 void macos_update_start(macos_context_t *mac, bool install_now);
 bool macos_update_command(macos_context_t *mac, bool install_now,
                           void (^complete)(uint32_t, NSString *, BOOL));
 void macos_update_schedule(macos_context_t *mac);
-#if SNIP_HAS_UPDATE
 bool macos_update_active(void);
-#else
-static inline bool macos_update_active(void) { return false; }
-#endif
 BOOL macos_relaunch(NSString *argument, NSError **error);
 void macos_sync_event_tap(void);
 int macos_hotkey_code(uint32_t key);
 uint32_t macos_hotkey_modifiers(uint32_t modifiers);
 uint32_t macos_pref_key(unsigned short code);
-#if SNIP_HAS_RECORD
 int macos_record_state(void);
 void macos_record_set_border(bool visible);
-void macos_record_stop_available(bool available);
-void macos_record_command(bool stop);
+void macos_record_command(BOOL stop);
 BOOL macos_finish_recording(void);
 extern bool (*macos_pause_shortcut)(bool enable);
-#else
-static inline int macos_record_state(void) { return 0; }
-static inline void macos_record_set_border(bool visible) { (void)visible; }
-static inline void macos_record_stop_available(bool available) { (void)available; }
-static inline BOOL macos_finish_recording(void) { return NO; }
-#endif
 void macos_prefs_function_key(uint32_t key, uint32_t modifiers);
 NSCursor *macos_cursor(snip_cursor_t kind, float scale, int32_t width);
 NSScreen *macos_capture_screen(void *ctx, int32_t display);
@@ -114,7 +98,6 @@ void macos_pin_clipboard(macos_context_t *mac);
 bool macos_pin_move_editor(void *ctx, int32_t dx, int32_t dy);
 NSSize macos_pin_source(macos_context_t *mac, NSPasteboard *pb, NSURL *file);
 NSURL *macos_auto_image(NSString *dir, NSString *ext, const char *staged);
-bool macos_write_hdr(NSPasteboard *pb, NSData *png, CGImageRef img);
 bool macos_copy_hdr(const uint8_t *png, size_t length, const uint32_t *bgra, int32_t w, int32_t h);
 void macos_cli_saved(NSString *file);
 
@@ -123,14 +106,6 @@ int macos_desktop_layout(NSArray<NSScreen *> *screens, snip_rect_t *pixels);
 bool macos_capture_begin(void *ctx, snip_display_list_t *out_displays);
 void macos_picker_copied(void);
 bool macos_picker_sample(void *ctx, int32_t display, snip_rect_t rect, uint32_t *pixels);
-bool macos_capture_read(void *ctx, int32_t display, snip_rect_t rect, uint32_t *pixels);
-void macos_draw_sdr(CGContextRef dc, CGRect rect, CGImageRef image);
-CGImageRef macos_native_crop(macos_context_t *mac, int index, snip_rect_t frame, int w, int h);
-float macos_content_headroom(CGImageRef image);
-void macos_draw_srgb(CGContextRef dc, CGRect rect, CGImageRef image);
-void macos_layer_image(CALayer *layer, CGImageRef image);
-bool macos_has_hdr_pixels(CGImageRef image);
-const uint16_t *macos_hdr_pixels(macos_display_slot_t *slot);
 bool macos_capture_map_cpu(void *ctx, int32_t display_index, snip_display_t *display);
 void macos_capture_end(void *ctx);
 void macos_snap_query_async(void *ctx,
@@ -144,11 +119,7 @@ bool macos_overlay_open(macos_context_t *mac);
 void macos_overlay_close(macos_context_t *mac);
 bool macos_dialog_active(void);
 NSModalResponse macos_run_dialog(id dialog);
-#if SNIP_HAS_OCR
 void macos_ocr_set_dialog(BOOL presenting);
-#else
-static inline void macos_ocr_set_dialog(BOOL presenting) { (void)presenting; }
-#endif
 bool macos_confirm_exit(void *ctx, snip_exit_source_t source, bool editing);
 bool macos_hdr_output(void *ctx, const uint8_t *png, size_t length, int32_t mode,
                       const uint32_t *bgra, int32_t width, int32_t height);
@@ -183,16 +154,9 @@ void macos_text_rasterize(void *ctx,
                           int32_t stride_bytes);
 
 /* Optional OCR-2 module and local worker (macos_ocr.m). */
-#if SNIP_HAS_OCR
-bool macos_ocr_key_store(unsigned field, NSString *value);
 int macos_ocr_refresh(void);
 bool macos_ocr_active(void);
 void macos_ocr_change(BOOL install);
-#else
-static inline int macos_ocr_refresh(void) { return 0; }
-static inline bool macos_ocr_active(void) { return false; }
-static inline void macos_ocr_change(BOOL install) { (void)install; }
-#endif
 bool macos_ocr_request(const uint32_t *px, int w, int h, int stride, void (^complete)(NSData *));
 
 /* Clipboard, ImageIO codec, Pin panels, OCR results, and AppKit prefs (macos_io.m). */
@@ -221,19 +185,11 @@ bool macos_pin_create(void *ctx,
 bool macos_pin_image(macos_context_t *mac, int display, snip_rect_t frame, const uint32_t *px,
                      int w, int h, int stride, bool fit);
 void macos_pin_toggle_all(void *ctx);
-void macos_pin_keys(bool enabled);
-void macos_pin_page(unsigned token);
 void macos_pin_close_all(macos_context_t *mac);
 void macos_notice(NSString *message);
-void macos_command_notice(NSString *path, NSString *text);
-void macos_image_error(NSString *message);
-#if SNIP_HAS_MCP
-bool macos_mcp_copy_config(void);
-void macos_mcp_notice(NSString *caller);
-#endif
-unsigned macos_history_count(bool pins);
-bool macos_history(void *ctx, int cmd, const uint32_t *pixels, int w, int h);
-bool macos_pin_action(macos_context_t *mac, int cmd);
+static inline void macos_saved(const char *title, NSString *path) {
+    macos_notice([NSString stringWithFormat:@"%@   %@", macos_label(title), path]);
+}
 void macos_pause_notices(BOOL pause);
 bool macos_ocr_recognize_async(void *ctx,
                                const uint32_t *px,
@@ -253,11 +209,9 @@ void macos_reserve_long_save(snip_hotkey_t key, uint32_t token);
 void macos_refresh_long_keys(void);
 void macos_long_hotkey(uint32_t token);
 void macos_long_cancel(void);
-BOOL macos_queued_button(NSWindow *window, NSEventMask mask);
 void macos_media_display_changed(void);
 bool macos_media_screen_changed(NSScreen *source, NSRect frame, CGFloat scale);
 void macos_record_display_changed(void);
-void macos_record_notice(NSScreen *screen, NSString *message, NSString *path, BOOL warning);
 void macos_record_start(void *ctx, int32_t display_index, snip_rect_t region, bool as_gif);
 
 /* The floating controls can move independently of their capture region. */
@@ -275,8 +229,7 @@ CGImageRef macos_borrow_bgra(const uint32_t *pixels, int32_t w, int32_t h);
 bool macos_copy_cgimage(CGImageRef img, NSPasteboard *pb);
 bool macos_save_cgimage(CGImageRef img, NSURL *url, snip_image_format_t format);
 bool macos_save_bgra(const uint32_t *px, int32_t w, int32_t h, int32_t stride, NSURL *url, snip_image_format_t format);
-CGImageRef macos_selection_image(macos_context_t *mac, int w, int h);
-bool macos_encode_fd(macos_context_t *mac, int fd, const uint32_t *px, int w, int h, snip_image_format_t format,
+bool macos_encode_fd(int fd, const uint32_t *px, int w, int h, snip_image_format_t format,
                      const uint8_t *png, size_t length);
 
 #endif /* SNIP_MACOS_PLATFORM_H */

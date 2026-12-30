@@ -1,7 +1,7 @@
 /* Adapted from sniplite, copyright (c) 2026 sniplite contributors (MIT). */
 /* Recording A/V engine: DXGI desktop duplication (with GDI fallback and 4-rotation
  * support), live-toggleable cursor + click-ripple compositing, Media Foundation
- * H.264 or Main10 HEVC/MP4 (+ optional WASAPI AAC system loopback / mic audio) or WMV9/ASF,
+ * H.264/MP4 (+ optional WASAPI AAC system loopback / mic audio) or WMV9/ASF,
  * and incremental dirty-rect WIC animated GIF output.
  *
  * All COM/DXGI/D3D11/MF/WASAPI DLLs are loaded dynamically from System32 so
@@ -18,8 +18,6 @@
 #include <mfreadwrite.h>
 #include <mmdeviceapi.h>
 #include <wincodec.h>
-#include "win_record_hdr.h"
-#include "win_record_verify.h"
 
 #define REC_ENCODER_THREADS 4
 #define REC_MF_VERSION      0x00020070
@@ -48,16 +46,11 @@ static const GUID k_mt_indep = {0xc9173739, 0x5e56, 0x461c, {0xb7, 0x13, 0x46, 0
 static const GUID k_mt_fixed = {0xb8ebefaf, 0xb718, 0x4e04, {0xb0, 0xa9, 0x11, 0x67, 0x75, 0xe3, 0x32, 0x1b}};
 static const GUID k_mt_yuv_matrix = {0x3e23d450, 0x2c75, 0x4d25, {0xa0, 0x0e, 0xb9, 0x16, 0x70, 0xd1, 0x23, 0x27}};
 static const GUID k_mt_nominal_range = {0xc21b8ee5, 0xb956, 0x4071, {0x8d, 0xaf, 0x32, 0x5e, 0xdf, 0x5c, 0xab, 0x11}};
-static const GUID k_mt_transfer = {0x5fb0fce9, 0xbe5c, 0x4935, {0xa8, 0x11, 0xec, 0x83, 0x8f, 0x8e, 0xed, 0x93}};
-static const GUID k_mt_primaries = {0xdbfbe4d7, 0x0740, 0x4ee0, {0x81, 0x92, 0x85, 0x0a, 0xb0, 0xe2, 0x19, 0x35}};
-static const GUID k_mt_profile = {0xad76a80b, 0x2d5c, 0x4e0b, {0xb3, 0x75, 0x64, 0xe5, 0x20, 0x13, 0x70, 0x36}};
 static const GUID k_enc_threads = {0xb0c8bf60, 0x16f7, 0x4951, {0xa3, 0x0b, 0x1d, 0xb1, 0x60, 0x92, 0x93, 0xd6}};
 static const GUID k_rw_hw_transforms = {0xa634a91c, 0x822b, 0x41b9, {0xa4, 0x94, 0x4d, 0xe4, 0x64, 0x36, 0x12, 0xb0}};
 static const GUID k_sw_disable_throttle = {0x08b845d8, 0x2b74, 0x4afe, {0x9d, 0x53, 0xbe, 0x16, 0xd2, 0xd5, 0xae, 0x4f}};
 
 static const GUID k_mt_video = {0x73646976, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
-static const GUID k_fmt_hevc = {0x43564548, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
-static const GUID k_fmt_p010 = {0x30313050, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
 static const GUID k_fmt_h264 = {0x34363248, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
 static const GUID k_fmt_wmv3 = {0x33564d57, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
 static const GUID k_fmt_nv12 = {0x3231564e, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
@@ -151,7 +144,6 @@ typedef struct {
     WCHAR display_name[CCHDEVICENAME];
     UINT white;
     HdrTransfer *transfer;
-    RecHdr *hdr; /* present only for HDR video output */
     ULONGLONG white_checked;
     bool masked, hdr_verified, hdr_gdi, wgc_tried, output_hdr;
     HdrWgc *wgc;
@@ -245,19 +237,19 @@ typedef struct {
 
 /* DXGI provides the surface in the display's orientation. Normalize the crop
  * into standard top-down screen order. */
-static RecPixels screen_pixels(const Rec *r, const uint8_t *src, int pitch, int step)
+static RecPixels screen_pixels(const Rec *r, const uint8_t *src, int pitch)
 {
     const uint32_t *p = (const uint32_t *)src;
     ptrdiff_t stride = pitch / 4;
     switch (r->rotation) {
     case DXGI_MODE_ROTATION_ROTATE90:
-        return (RecPixels){p + (r->out_w - 1) * stride, -stride, step};
+        return (RecPixels){p + (r->out_w - 1) * stride, -stride, 1};
     case DXGI_MODE_ROTATION_ROTATE180:
-        return (RecPixels){p + (r->out_h - 1) * stride + (r->out_w - 1) * step, -step, -stride};
+        return (RecPixels){p + (r->out_h - 1) * stride + r->out_w - 1, -1, -stride};
     case DXGI_MODE_ROTATION_ROTATE270:
-        return (RecPixels){p + (r->out_h - 1) * step, stride, -step};
+        return (RecPixels){p + r->out_h - 1, stride, -1};
     default:
-        return (RecPixels){p, step, stride};
+        return (RecPixels){p, 1, stride};
     }
 }
 
@@ -634,7 +626,6 @@ static bool rec_pan(Rec *r, volatile LONG64 *origin)
 
 /* The encoder fixes the output size. A display change must never shrink
  * the source underneath it or silently move the selected rectangle. */
-#define REC_E_HDR MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x401)
 #define REC_E_REGION_LOST HRESULT_FROM_WIN32(ERROR_INVALID_MONITOR_HANDLE)
 
 static bool rec_fits(const Rec *r, const RECT *display)
@@ -648,7 +639,6 @@ static HRESULT rec_duplicate(Rec *r, IDXGIAdapter1 *adapter, IDXGIOutput *out, c
     if (!rec_fits(r, &desc->DesktopCoordinates)) return REC_E_REGION_LOST;
     int mode = shot_output_mode(out, desc->DeviceName);
     r->output_hdr = mode == SHOT_COLOR_HDR;
-    if (r->hdr && !r->output_hdr) return REC_E_HDR;
     IDXGIOutput1 *out1 = NULL;
     HRESULT hr = IDXGIOutput_QueryInterface(out, &k_iid_output1, (void **)&out1);
     if (FAILED(hr))
@@ -745,7 +735,6 @@ static HRESULT rec_open_staging(Rec *r)
 
 static HRESULT rec_open_gdi(Rec *r)
 {
-    if (r->hdr) return REC_E_HDR;
     MONITORINFO mi = {sizeof mi};
     if (!GetMonitorInfoW(r->mon, &mi)) return E_FAIL;
     if (!rec_fits(r, &mi.rcMonitor)) return REC_E_REGION_LOST;
@@ -973,7 +962,7 @@ static HRESULT rec_grab(Rec *r, UINT timeout, bool *got)
     bool refresh = false;
     if (r->white && GetTickCount64() - r->white_checked >= 1000) {
         r->white_checked = GetTickCount64();
-        UINT white = r->hdr ? shot_active_hdr_white(r->display_name, true) : shot_sdr_white(r->display_name);
+        UINT white = shot_sdr_white(r->display_name);
         if (!white)
             return DXGI_ERROR_ACCESS_LOST;
         refresh = white != r->white;
@@ -982,14 +971,14 @@ static HRESULT rec_grab(Rec *r, UINT timeout, bool *got)
     DXGI_OUTDUPL_FRAME_INFO fi = {0};
     IDXGIResource *res = NULL;
     /* A pan can reach us just before DWM presents the moved frame.
-     * Neither an HDR nor a protected crop may use a GDI substitute. */
-    if (r->crop_stale && (r->masked || r->hdr)) timeout = 16;
+     * Bound the wait for a fresh protected crop to 16 ms. */
+    if (r->crop_stale && r->masked) timeout = 16;
     HRESULT hr = r->staging_ready
         ? IDXGIOutputDuplication_AcquireNextFrame(r->dupl, timeout, &fi, &res)
         : win_first_frame(r->dupl, timeout, &fi, &res);
     if (hr == DXGI_ERROR_WAIT_TIMEOUT) {
         if (!r->staging_ready) return hr;
-        if (r->crop_stale && (r->masked || r->hdr)) return DXGI_ERROR_ACCESS_LOST;
+        if (r->crop_stale && r->masked) return DXGI_ERROR_ACCESS_LOST;
         *got = refresh;
         return S_FALSE;
     }
@@ -1004,9 +993,7 @@ static HRESULT rec_grab(Rec *r, UINT timeout, bool *got)
         ID3D11Texture2D_GetDesc(tex, &desc);
         /* Some HDR drivers advertise scRGB but deliver an 8-bit surface. Keep
          * acquiring frames so the protected-content flag remains authoritative. */
-        if (r->hdr && desc.Format != DXGI_FORMAT_R16G16B16A16_FLOAT)
-            hr = REC_E_HDR;
-        else if (r->white && desc.Format != r->capture_format &&
+        if (r->white && desc.Format != r->capture_format &&
             (desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM || desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT)) {
             ID3D11Texture2D_Release(r->staging);
             r->staging = NULL;
@@ -1036,7 +1023,7 @@ static HRESULT rec_grab(Rec *r, UINT timeout, bool *got)
     if (fi.LastPresentTime.QuadPart) r->damage_valid = copied;
     if (!copied && fi.ProtectedContentMaskedOut && (fi.LastPresentTime.QuadPart || r->crop_stale))
         return E_ABORT; /* never replace a failed protected desktop update */
-    if (!copied && r->crop_stale && (r->masked || r->hdr))
+    if (!copied && r->crop_stale && r->masked)
         return DXGI_ERROR_ACCESS_LOST;
     if (!copied)
         return FAILED(hr) ? hr : S_FALSE;
@@ -1463,23 +1450,13 @@ static void rec_release_writer(Rec *r)
     r->writer = NULL;
 }
 
-static HRESULT rec_hdr_type(IMFMediaType *type, bool encoded)
-{
-    HRESULT hr = IMFMediaType_SetUINT32(type, &k_mt_primaries, MFVideoPrimaries_BT2020);
-    if (SUCCEEDED(hr)) hr = IMFMediaType_SetUINT32(type, &k_mt_transfer, MFVideoTransFunc_2084);
-    if (SUCCEEDED(hr) && encoded) hr = IMFMediaType_SetUINT32(type, &k_mt_profile, 2); /* HEVC Main 10 */
-    return hr;
-}
-
 static HRESULT rec_prepare_video(Rec *r, const WCHAR *path, RecOptions options)
 {
     int fps = r->fps;
-    const UINT32 matrix = r->hdr ? MFVideoTransferMatrix_BT2020_10 : rec_matrix(r)->id;
+    const UINT32 matrix = rec_matrix(r)->id;
     IMFAttributes *attrs = NULL;
     IMFMediaType *vout = NULL, *vin = NULL;
     if (r->create_attributes && SUCCEEDED(r->create_attributes(&attrs, 2))) {
-        /* Hardware transforms conflict with MF_READWRITE_DISABLE_CONVERTERS.
-           The HDR probe checks the encoded stream before recording. */
         IMFAttributes_SetUINT32(attrs, &k_rw_hw_transforms, 1);
         IMFAttributes_SetUINT32(attrs, &k_sw_disable_throttle, 1);
     }
@@ -1492,7 +1469,7 @@ static HRESULT rec_prepare_video(Rec *r, const WCHAR *path, RecOptions options)
     if (FAILED(hr))
         goto done;
     IMFMediaType_SetGUID(vout, &k_mt_major, &k_mt_video);
-    IMFMediaType_SetGUID(vout, &k_mt_subtype, r->hdr ? &k_fmt_hevc : r->format == REC_FORMAT_WMV ? &k_fmt_wmv3 : &k_fmt_h264);
+    IMFMediaType_SetGUID(vout, &k_mt_subtype, r->format == REC_FORMAT_WMV ? &k_fmt_wmv3 : &k_fmt_h264);
     hr = IMFMediaType_SetUINT32(vout, &k_mt_bitrate, options.bitrate);
     if (FAILED(hr))
         goto done;
@@ -1502,7 +1479,6 @@ static HRESULT rec_prepare_video(Rec *r, const WCHAR *path, RecOptions options)
     IMFMediaType_SetUINT64(vout, &k_mt_par, (1ULL << 32) | 1);
     IMFMediaType_SetUINT32(vout, &k_mt_yuv_matrix, matrix);
     IMFMediaType_SetUINT32(vout, &k_mt_nominal_range, MFNominalRange_16_235);
-    if (r->hdr && FAILED(hr = rec_hdr_type(vout, true))) goto done;
     hr = IMFSinkWriter_AddStream(r->writer, vout, &r->vstream);
     if (FAILED(hr))
         goto done;
@@ -1511,9 +1487,9 @@ static HRESULT rec_prepare_video(Rec *r, const WCHAR *path, RecOptions options)
     if (FAILED(hr))
         goto done;
     IMFMediaType_SetGUID(vin, &k_mt_major, &k_mt_video);
-    IMFMediaType_SetGUID(vin, &k_mt_subtype, r->hdr ? &k_fmt_p010 : &k_fmt_nv12);
+    IMFMediaType_SetGUID(vin, &k_mt_subtype, &k_fmt_nv12);
     IMFMediaType_SetUINT32(vin, &k_mt_interlace, 2);
-    IMFMediaType_SetUINT32(vin, &k_mt_stride, (UINT32)r->out_w * (r->hdr ? 2 : 1));
+    IMFMediaType_SetUINT32(vin, &k_mt_stride, (UINT32)r->out_w);
     IMFMediaType_SetUINT32(vin, &k_mt_indep, 1);
     IMFMediaType_SetUINT32(vin, &k_mt_fixed, 1);
     IMFMediaType_SetUINT64(vin, &k_mt_frame_size, ((UINT64)r->out_w << 32) | (UINT32)r->out_h);
@@ -1521,7 +1497,6 @@ static HRESULT rec_prepare_video(Rec *r, const WCHAR *path, RecOptions options)
     IMFMediaType_SetUINT64(vin, &k_mt_par, (1ULL << 32) | 1);
     IMFMediaType_SetUINT32(vin, &k_mt_yuv_matrix, matrix);
     IMFMediaType_SetUINT32(vin, &k_mt_nominal_range, MFNominalRange_16_235);
-    if (r->hdr && FAILED(hr = rec_hdr_type(vin, false))) goto done;
     hr = rec_set_video_input(r, vin);
 done:
     if (vin) IMFMediaType_Release(vin);
@@ -1575,79 +1550,22 @@ done:
     return hr;
 }
 
-/* Render only the tiles touched by the cursor or a click. Their coverage
- * masks live in the recording session, independent of the desktop size. */
-static bool rec_hdr_draw(Rec *r, const CURSORINFO *cursor, double now, int x, int y, int w, int h)
-{
-    int left = r->region.left + x, top = r->region.top + y;
-    int cx = cursor->ptScreenPos.x - r->cur.hot_x, cy = cursor->ptScreenPos.y - r->cur.hot_y;
-    bool pointer = cursor->hCursor && cx < left+w && cy < top+h &&
-                   cx + r->cur.image.w > left && cy + r->cur.image.h > top;
-    int radius = (int)(31 * r->scale) + 2;
-    bool clicks = false;
-    for (int i = 0; i < REC_MAX_RIPPLE && !clicks; ++i) {
-        RecRipple *p = &r->rip[i];
-        clicks = p->active && p->x + radius >= left && p->y + radius >= top &&
-                 p->x - radius < left+w && p->y - radius < top+h;
-    }
-    if (!clicks && !pointer) return false;
-    Rec tile = *r;
-    tile.region = (RECT){left, top, left+w, top+h};
-    tile.out_w = w;
-    tile.out_h = h;
-    for (int i = 0; i < 2; ++i) {
-        uint32_t *bg = i ? r->hdr->white : r->hdr->black;
-        memset(bg, i ? 255 : 0, (size_t)w*h*4);
-        if (clicks) rec_ripple_draw(&tile, bg, now);
-        if (pointer) {
-            rec_cursor_composite(&tile, cursor, (RecPixels){bg, 1, w}, bg, NULL);
-            if (!tile.cur.handle) {
-                r->cur.handle = NULL;
-                return false;
-            }
-        }
-    }
-    return true;
-}
-
-static void rec_scrgb_to_p010(Rec *r, uint16_t *dst, RecPixels src, const CURSORINFO *cursor, double now)
-{
-    int stride = r->out_w;
-    uint16_t *uv = dst + (size_t)stride * r->out_h;
-    if (r->hdr->work)
-        rec_hdr_background(r->hdr, (const uint16_t *)src.base, src.dx * 2, src.dy * 2, dst);
-    for (int y = 0; y < r->out_h; y += REC_TILE) {
-        for (int x = 0; x < stride; x += REC_TILE) {
-            int w = MINI(stride - x, REC_TILE), h = MINI(r->out_h - y, REC_TILE);
-            bool draw = rec_hdr_draw(r, cursor, now, x, y, w, h);
-            if (!draw && r->hdr->work) continue;
-            const uint16_t *tile = (const uint16_t *)(src.base + y * src.dy + x * src.dx);
-            rec_p010(r->hdr, tile, src.dx * 2, src.dy * 2, dst + (size_t)y * stride + x,
-                     uv + (size_t)(y/2) * stride + x, stride, w, h, r->white / 1000.f, draw);
-        }
-    }
-}
-
 /* Convert into the encoder's own buffer. A still frame keeps the same bytes
  * with a fresh timestamp. Never write into an already submitted buffer. */
-static HRESULT rec_convert_video(Rec *r, RecPixels pixels, const CURSORINFO *cursor, double now)
+static HRESULT rec_convert_video(Rec *r, RecPixels pixels, const CURSORINFO *cursor)
 {
     const size_t plane = (size_t)r->out_w * r->out_h;
-    if (plane > MAXDWORD / 3 * (r->hdr ? 1 : 2)) return E_INVALIDARG;
-    const DWORD len = (DWORD)(plane * 3 / (r->hdr ? 1 : 2));
+    if (plane > MAXDWORD / 3 * 2) return E_INVALIDARG;
+    const DWORD len = (DWORD)(plane * 3 / 2);
     IMFMediaBuffer *buffer = NULL;
     HRESULT hr = r->create_memory_buffer(len, &buffer);
     if (FAILED(hr)) return hr;
     BYTE *dst = NULL;
     hr = IMFMediaBuffer_Lock(buffer, &dst, NULL, NULL);
     if (SUCCEEDED(hr)) {
-        if (r->hdr) {
-            rec_scrgb_to_p010(r, (uint16_t *)dst, pixels, cursor, now);
-        } else {
-            bgra_to_nv12(r, dst, pixels);
-            if (cursor && cursor->hCursor)
-                rec_cursor_composite(r, cursor, pixels, NULL, dst);
-        }
+        bgra_to_nv12(r, dst, pixels);
+        if (cursor && cursor->hCursor)
+            rec_cursor_composite(r, cursor, pixels, NULL, dst);
         hr = IMFMediaBuffer_Unlock(buffer);
         if (SUCCEEDED(hr)) hr = IMFMediaBuffer_SetCurrentLength(buffer, len);
     }
@@ -1731,7 +1649,7 @@ static HRESULT rec_hdr_pixels(Rec *r, const D3D11_MAPPED_SUBRESOURCE *map, RecPi
     int w = (int)(r->crop.right - r->crop.left), h = (int)(r->crop.bottom - r->crop.top);
     if (r->capture_format == DXGI_FORMAT_B8G8R8A8_UNORM) {
         if (r->masked) {
-            *pixels = screen_pixels(r, map->pData, (int)map->RowPitch, 1);
+            *pixels = screen_pixels(r, map->pData, (int)map->RowPitch);
         } else {
             if (!r->gdi.px && !img_create(&r->gdi, r->out_w, r->out_h))
                 return E_OUTOFMEMORY;
@@ -1772,7 +1690,7 @@ static HRESULT rec_hdr_pixels(Rec *r, const D3D11_MAPPED_SUBRESOURCE *map, RecPi
         r->hdr_bgra = mem_alloc((size_t)w * h * sizeof *r->hdr_bgra);
     if (!r->hdr_bgra || !shot_scrgb_to_bgra(&r->transfer, r->hdr_bgra, w, map->pData, map->RowPitch, w, h, r->white))
         return E_OUTOFMEMORY;
-    *pixels = screen_pixels(r, (const BYTE *)r->hdr_bgra, w * 4, 1);
+    *pixels = screen_pixels(r, (const BYTE *)r->hdr_bgra, w * 4);
     return S_OK;
 }
 
@@ -1812,7 +1730,6 @@ static HRESULT rec_prepare_pixels(Rec *r, const CURSORINFO *cursor, bool clicks,
      * directly until DXGI supplies the next full frame. */
     if (r->crop_stale) {
         if (r->masked) return E_ABORT;
-        if (r->hdr) return REC_E_HDR;
         if (!r->gdi.px && !img_create(&r->gdi, r->out_w, r->out_h))
             return E_OUTOFMEMORY;
         bool got;
@@ -1834,20 +1751,6 @@ static HRESULT rec_prepare_pixels(Rec *r, const CURSORINFO *cursor, bool clicks,
             hr = ID3D11DeviceContext_Map(r->ctx, (ID3D11Resource *)r->staging, 0, D3D11_MAP_READ, 0, &map);
             if (FAILED(hr)) return hr;
         }
-        if (r->hdr) {
-            if (!r->white || r->capture_format != DXGI_FORMAT_R16G16B16A16_FLOAT ||
-                map.RowPitch / 8 < r->crop.right - r->crop.left ||
-                (!r->masked && !r->hdr_verified && shot_hdr_blank(map.pData, map.RowPitch,
-                    r->crop.right - r->crop.left, r->crop.bottom - r->crop.top))) {
-                hr = REC_E_HDR;
-            } else {
-                if (!r->masked) r->hdr_verified = true;
-                pixels = screen_pixels(r, map.pData, (int)map.RowPitch, 2);
-                hr = rec_convert_video(r, pixels, cursor, now);
-            }
-            rec_unmap(r);
-            return hr;
-        }
         if (r->white) {
             hr = rec_hdr_pixels(r, &map, &pixels);
             if (FAILED(hr)) {
@@ -1855,7 +1758,7 @@ static HRESULT rec_prepare_pixels(Rec *r, const CURSORINFO *cursor, bool clicks,
                 return hr;
             }
         } else {
-            pixels = screen_pixels(r, map.pData, (int)map.RowPitch, 1);
+            pixels = screen_pixels(r, map.pData, (int)map.RowPitch);
             if (rec_blank_start(r, pixels)) {
                 rec_unmap(r);
                 Img initial = r->gdi;
@@ -1898,47 +1801,14 @@ static HRESULT rec_prepare_pixels(Rec *r, const CURSORINFO *cursor, bool clicks,
     if (gif)
         hr = rec_gif_step(r, pixels.base, elapsed);
     else
-        hr = rec_convert_video(r, pixels, draw ? NULL : cursor, now);
+        hr = rec_convert_video(r, pixels, draw ? NULL : cursor);
     if (mapped) rec_unmap(r);
     return hr;
 }
 
 /* ---- lifecycle & session loop --------------------------------------------------- */
 
-/* A driver can accept Main 10 while dropping its colour description. Test
- * one legal black sample before recording, never a live desktop image.
- * The sole recording worker reuses a successful check for the same mode. */
-static bool rec_probe_hdr(Rec *r, const WCHAR *path, RecOptions options)
-{
-    typedef struct { HMONITOR mon; int w, h, fps; UINT32 bitrate; } Mode;
-    static Mode verified;
-    Mode mode = {r->mon, r->out_w, r->out_h, r->fps, options.bitrate};
-    if (verified.mon == mode.mon && verified.w == mode.w && verified.h == mode.h &&
-        verified.fps == mode.fps && verified.bitrate == mode.bitrate) return true;
-    size_t plane = (size_t)r->out_w * r->out_h;
-    if (plane > MAXDWORD / 3 || FAILED(rec_open_writer_try(r, path, options, false))) return false;
-    DWORD len = (DWORD)plane * 3;
-    IMFMediaBuffer *buffer = NULL;
-    BYTE *data = NULL;
-    HRESULT hr = r->create_memory_buffer(len, &buffer);
-    if (SUCCEEDED(hr)) hr = IMFMediaBuffer_Lock(buffer, &data, NULL, NULL);
-    if (SUCCEEDED(hr)) {
-        uint16_t *dst = (uint16_t *)data;
-        for (size_t i = 0; i < plane; ++i) dst[i] = 64 << 6;
-        for (size_t i = plane; i < len / 2; ++i) dst[i] = 512 << 6;
-        hr = IMFMediaBuffer_Unlock(buffer);
-    }
-    if (SUCCEEDED(hr)) hr = IMFMediaBuffer_SetCurrentLength(buffer, len);
-    if (SUCCEEDED(hr)) hr = rec_write_sample(r, r->vstream, buffer, 0, 10000000LL / r->fps);
-    if (buffer) IMFMediaBuffer_Release(buffer);
-    HRESULT closed = IMFSinkWriter_Finalize(r->writer);
-    rec_release_writer(r);
-    if (FAILED(hr) || FAILED(closed) || !rec_verify_hdr(path) || !DeleteFileW(path)) return false;
-    verified = mode;
-    return true;
-}
-
-static HRESULT rec_close(Rec *r, const WCHAR *path)
+static HRESULT rec_close(Rec *r)
 {
     HRESULT result = S_OK;
     if (r->writer) {
@@ -1948,7 +1818,6 @@ static HRESULT rec_close(Rec *r, const WCHAR *path)
             result = hr;
         }
         rec_release_writer(r);
-        if (path && r->hdr && SUCCEEDED(result) && !rec_verify_hdr(path)) result = REC_E_HDR;
     }
     if (r->genc) {
         if (r->gif_written) {
@@ -1967,8 +1836,6 @@ static HRESULT rec_close(Rec *r, const WCHAR *path)
     rec_aud_src_close(&r->aud_sys);
     rec_aud_src_close(&r->aud_mic);
     rec_release_display(r);
-    if (r->hdr && r->hdr->work) CloseThreadpoolWork(r->hdr->work);
-    mem_free(r->hdr);
     mem_free(r->hdr_bgra);
     mem_free(r->scratch);
     mem_free(r->gif_pending);
@@ -1999,10 +1866,6 @@ static HRESULT rec_open(Rec *r, const RecParams *p, HANDLE stop)
     r->out_h = r->region.bottom - r->region.top;
     if (r->out_w < 2 || r->out_h < 2 || !EqualRect(&r->region, &p->region)) return E_INVALIDARG;
     r->fps = CLAMPI(p->options.fps, 1, r->format == REC_FORMAT_GIF ? 50 : 60);
-    if (p->hdr && r->format == REC_FORMAT_MP4) {
-        r->hdr = mem_alloc(sizeof *r->hdr);
-        if (!r->hdr) return E_OUTOFMEMORY;
-    }
     r->ole32 = LoadLibraryExW(L"ole32.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
     r->dxgi = LoadLibraryExW(L"dxgi.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
     r->d3d11 = LoadLibraryExW(L"d3d11.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -2049,12 +1912,6 @@ static HRESULT rec_open(Rec *r, const RecParams *p, HANDLE stop)
 
     r->scale = p->scale >= 1.f ? p->scale : 1.f;
     RecOptions opts = p->options;
-    if (r->hdr) {
-        r->mon = MonitorFromRect(&p->region, MONITOR_DEFAULTTONEAREST);
-        if (!rec_probe_hdr(r, p->path, opts)) return REC_E_HDR;
-        rec_hdr_init(r->hdr);
-        rec_hdr_start_workers(r->hdr, r->out_w, r->out_h);
-    }
     if (p->begin) {
         /* Only the encoder can run ahead. The countdown may be cancelled
          * or skipped, and its last frame must never reach the file. */
@@ -2088,7 +1945,7 @@ static HRESULT rec_open(Rec *r, const RecParams *p, HANDLE stop)
     r->avx2 = IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE);
     bool want_aud = r->format == REC_FORMAT_MP4 && rec_aud_open(r, p->audio);
     hr = rec_open_writer_try(r, p->path, opts, want_aud);
-    if (FAILED(hr) && want_aud && !r->hdr) {
+    if (FAILED(hr) && want_aud) {
         rec_aud_src_close(&r->aud_sys);
         rec_aud_src_close(&r->aud_mic);
         DeleteFileW(p->path);
@@ -2254,7 +2111,7 @@ static __declspec(noinline) HRESULT rec_session_status(HRESULT hr, HRESULT close
     return E_FAIL;
 }
 
-static HRESULT rec_attempt(const RecParams *p, HANDLE stop, HANDLE pause, HANDLE changed, int max_ms,
+HRESULT rec_session_run(const RecParams *p, HANDLE stop, HANDLE pause, HANDLE changed, int max_ms,
                         HWND notify_wnd, RecOutput *output,
                         unsigned *out_written, HRESULT *out_close_hr)
 {
@@ -2266,7 +2123,7 @@ static HRESULT rec_attempt(const RecParams *p, HANDLE stop, HANDLE pause, HANDLE
     if (FAILED(hr)) {
         bool cancelled = stop && WaitForSingleObject(stop, 0) == WAIT_OBJECT_0;
         if (!cancelled) rec_log("open", hr);
-        (void)rec_close(&r, NULL);
+        (void)rec_close(&r);
         DeleteFileW(p->path);
         return cancelled ? S_FALSE : hr;
     }
@@ -2342,7 +2199,7 @@ static HRESULT rec_attempt(const RecParams *p, HANDLE stop, HANDLE pause, HANDLE
                 if (use_gdi)
                     rec_log("Reopened DXGI still lost access; trying alternate capture", hr);
                 HRESULT reopened = rec_reopen(&r, use_gdi);
-                if (reopened == REC_E_REGION_LOST || reopened == E_ABORT || reopened == REC_E_HDR ||
+                if (reopened == REC_E_REGION_LOST || reopened == E_ABORT ||
                     (SUCCEEDED(reopened) && r.gdi_mode && last_masked)) {
                     hr = FAILED(reopened) ? reopened : E_ABORT;
                     break;
@@ -2403,16 +2260,13 @@ static HRESULT rec_attempt(const RecParams *p, HANDLE stop, HANDLE pause, HANDLE
             break;
         /* GIF keeps its first image pending until its duration is known. */
         if (notify_wnd && (written || r.gif_have_pending) &&
-            PostMessageW(notify_wnd, REC_WM_STARTED, MAKEWPARAM(r.active_audio, r.hdr != NULL), (LPARAM)clock_start))
+            PostMessageW(notify_wnd, REC_WM_STARTED, r.active_audio, (LPARAM)clock_start))
             notify_wnd = NULL;
         last = frame;
     }
 
     if (timer)
         CloseHandle(timer);
-    /* An active track cannot change transfer functions. Keep the valid
-     * portion when the user turns off HDR or disconnects the output. */
-    if (hr == REC_E_HDR && written) hr = REC_E_REGION_LOST;
     bool interrupted = hr == REC_E_REGION_LOST;
     if (r.format == REC_FORMAT_GIF) {
         if (SUCCEEDED(hr) || hr == E_ABORT || interrupted) {
@@ -2432,30 +2286,10 @@ static HRESULT rec_attempt(const RecParams *p, HANDLE stop, HANDLE pause, HANDLE
         output->requested_audio = p->audio;
         output->active_audio = r.active_audio;
         output->lost_audio = r.lost_audio;
-        output->tag_hd_mp4 = !r.hdr && r.format == REC_FORMAT_MP4 && rec_matrix(&r)->id == MFVideoTransferMatrix_BT709;
+        output->tag_hd_mp4 = r.format == REC_FORMAT_MP4 && rec_matrix(&r)->id == MFVideoTransferMatrix_BT709;
     }
-    HRESULT close_hr = rec_close(&r, written ? p->path : NULL);
+    HRESULT close_hr = rec_close(&r);
     if (out_written) *out_written = written;
     if (out_close_hr) *out_close_hr = close_hr;
-    if (close_hr == REC_E_HDR) return REC_E_HDR;
     return rec_session_status(hr, close_hr, written, stop, output);
-}
-
-HRESULT rec_session_run(const RecParams *p, HANDLE stop, HANDLE pause, HANDLE changed, int max_ms,
-                        HWND notify_wnd, RecOutput *output,
-                        unsigned *out_written, HRESULT *out_close_hr)
-{
-    unsigned written = 0;
-    HRESULT hr = rec_attempt(p, stop, pause, changed, max_ms, notify_wnd, output, &written, out_close_hr);
-    /* Only retry before the first encoded frame. Never mix SDR into a PQ
-     * track, retry a failed protected read, or restart a stopped session. */
-    if (p->hdr && p->format == REC_FORMAT_MP4 && !written && FAILED(hr) &&
-        hr != E_ABORT && hr != REC_E_REGION_LOST && (!stop || WaitForSingleObject(stop, 0) == WAIT_TIMEOUT)) {
-        RecParams sdr = *p;
-        sdr.hdr = false;
-        DeleteFileW(p->path);
-        hr = rec_attempt(&sdr, stop, pause, changed, max_ms, notify_wnd, output, &written, out_close_hr);
-    }
-    if (out_written) *out_written = written;
-    return hr;
 }

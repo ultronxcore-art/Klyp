@@ -8,8 +8,8 @@ void mainCRTStartup(void) {
     DWORD len = GetModuleFileNameW(NULL, path, ARRAYSIZE(path));
     if (!len || len >= ARRAYSIZE(path)) ExitProcess(1);
     while (len && path[len - 1] != L'\\') --len;
-    if (!len || len + ARRAYSIZE(L"sniplite.exe") > ARRAYSIZE(path)) ExitProcess(1);
-    lstrcpyW(path + len, L"sniplite.exe");
+    if (!len || len + ARRAYSIZE(L"Klyp.exe") > ARRAYSIZE(path)) ExitProcess(1);
+    lstrcpyW(path + len, L"Klyp.exe");
 
     const WCHAR *tail = GetCommandLineW();
     while (*tail == L' ' || *tail == L'\t') ++tail;
@@ -18,20 +18,18 @@ void mainCRTStartup(void) {
         if (*tail == L'"') quoted = !quoted;
         ++tail;
     }
-    lstrcpyW(command, L"sniplite --cli");
-    len = ARRAYSIZE(L"sniplite --cli") - 1;
+    lstrcpyW(command, L"Klyp --cli");
+    len = ARRAYSIZE(L"Klyp --cli") - 1;
     if (len + lstrlenW(tail) >= ARRAYSIZE(command)) ExitProcess(1);
     lstrcpyW(command + len, tail);
 
     static STARTUPINFOW si;
     si.cb = sizeof(si);
     si.dwFlags = STARTF_USESTDHANDLES;
-    /* Forward a pipe for stdio clients. For interactive launch keep the
-     * daemon handoff event so the console can exit independently. */
-    HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
-    BOOL pipe = GetFileType(input) == FILE_TYPE_PIPE;
+    /* The CLI reads no stdin. Use that slot for a private event so only
+     * the application decides when a command has become the daemon. */
     SECURITY_ATTRIBUTES sa = { sizeof(sa), NULL, TRUE };
-    si.hStdInput = pipe ? input : CreateEventW(&sa, TRUE, FALSE, NULL);
+    si.hStdInput = CreateEventW(&sa, TRUE, FALSE, NULL);
     if (!si.hStdInput) ExitProcess(1);
     si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
     si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
@@ -41,7 +39,7 @@ void mainCRTStartup(void) {
     CloseHandle(pi.hThread);
     DWORD result = 1;
     HANDLE events[] = { pi.hProcess, si.hStdInput };
-    DWORD wait = WaitForMultipleObjects(pipe ? 1 : 2, events, FALSE, INFINITE);
+    DWORD wait = WaitForMultipleObjects(2, events, FALSE, INFINITE);
     if (wait == WAIT_OBJECT_0)
         GetExitCodeProcess(pi.hProcess, &result);
     else if (wait == WAIT_OBJECT_0 + 1)

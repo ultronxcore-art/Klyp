@@ -68,14 +68,6 @@ pub const Rotation = struct {
 
     pub fn bounds(self: Rotation, rect: Rect, full: Rect) Rect {
         if (self.radians == 0) return rect.intersect(full);
-        // A quarter turn can put pixel centers exactly between texels.
-        // Match sample_at's rounding without including an unused row or column.
-        if (self.c == 0) {
-            const x = @divFloor(rect.left + rect.right - rect.height() + 1, 2);
-            const y = @divFloor(rect.top + rect.bottom - rect.width() + 1, 2);
-            const r = Rect{ .left = x, .top = y, .right = x + rect.height(), .bottom = y + rect.width() };
-            return r.intersect(full);
-        }
         const dx = @abs(self.c) * f(rect.width()) + @abs(self.s) * f(rect.height());
         const dy = @abs(self.s) * f(rect.width()) + @abs(self.c) * f(rect.height());
         const cx = f(rect.left + rect.right);

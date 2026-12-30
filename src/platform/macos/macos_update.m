@@ -11,12 +11,8 @@
 #include <stdio.h>
 #include <sys/stat.h>
 
-#define REPO @"https://github.com/MrTangLuyao/sniplite"
-#if defined(__x86_64__)
-#define ASSET "sniplite-macOS-x86_64.dmg"
-#else
-#define ASSET "sniplite-macOS-arm64.dmg"
-#endif
+#define REPO @"https://github.com/ultronxcore-art/Klyp"
+#define ASSET "Klyp-macOS-arm64.dmg"
 
 static BOOL busy(macos_context_t *mac) {
     return mac->capture_pending || snip_core_is_capturing() || macos_record_state() ||
@@ -29,15 +25,9 @@ static BOOL valid_bundle(NSURL *current, NSURL *candidate, NSString *tag) {
     struct stat st;
     if (lstat(candidate.fileSystemRepresentation, &st) || !S_ISDIR(st.st_mode)) return NO;
     NSBundle *app = [NSBundle bundleWithURL:candidate];
-    // The build omits a zero patch number. GitHub tags may include it.
-    NSString *version = [app objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    NSString *expected = [tag substringFromIndex:1];
-    if (![version isKindOfClass:NSString.class]) return NO;
-    if ([version componentsSeparatedByString:@"."].count == 2) version = [version stringByAppendingString:@".0"];
-    if ([expected componentsSeparatedByString:@"."].count == 2) expected = [expected stringByAppendingString:@".0"];
     if (![app.bundleIdentifier isEqualToString:[NSBundle bundleWithURL:current].bundleIdentifier] ||
-        ![app.executableURL.lastPathComponent isEqualToString:@"sniplite"] ||
-        ![version isEqualToString:expected]) return NO;
+        ![app.executableURL.lastPathComponent isEqualToString:@"Klyp"] ||
+        ![[app objectForInfoDictionaryKey:@"CFBundleShortVersionString"] isEqualToString:[tag substringFromIndex:1]]) return NO;
 
     SecStaticCodeRef old = NULL, next = NULL;
     SecRequirementRef requirement = NULL;
@@ -76,7 +66,7 @@ static BOOL unpack(NSURL *image, NSURL *candidate) {
     NSURL *volume = [fm.temporaryDirectory URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
     if (!disk_image(@[@"attach", @"-quiet", @"-readonly", @"-nobrowse", @"-noautoopen",
                       @"-owners", @"off", @"-mountpoint", volume.path, image.path])) return NO;
-    NSURL *source = [volume URLByAppendingPathComponent:@"sniplite.app"];
+    NSURL *source = [volume URLByAppendingPathComponent:@"Klyp.app"];
     struct stat st;
     BOOL copied = !lstat(source.fileSystemRepresentation, &st) && S_ISDIR(st.st_mode) &&
                   [fm copyItemAtURL:source toURL:candidate error:nil];
@@ -135,7 +125,7 @@ static void install(macos_context_t *mac, NSURL *archive, NSString *tag) {
     NSURL *stage = [fm URLForDirectory:NSItemReplacementDirectory inDomain:NSUserDomainMask
                      appropriateForURL:current create:YES error:nil];
     if (!stage) return finish(SNIP_UPDATE_INSTALL_ERROR, nil);
-    NSURL *candidate = [stage URLByAppendingPathComponent:@"sniplite.app"];
+    NSURL *candidate = [stage URLByAppendingPathComponent:@"Klyp.app"];
     BOOL valid = unpack(archive, candidate) && valid_bundle(current, candidate, tag);
     dispatch_async(dispatch_get_main_queue(), ^{
         uint32_t error = SNIP_UPDATE_INVALID;
@@ -163,12 +153,12 @@ static void install(macos_context_t *mac, NSURL *archive, NSString *tag) {
 static NSMutableURLRequest *request(NSString *url) {
     NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]
         cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20];
-    [r setValue:@"sniplite" forHTTPHeaderField:@"User-Agent"];
+    [r setValue:@"Klyp" forHTTPHeaderField:@"User-Agent"];
     return r;
 }
 
 static void download(macos_context_t *mac, NSString *tag) {
-    NSString *api = [@"https://api.github.com/repos/MrTangLuyao/sniplite/releases/tags/" stringByAppendingString:tag];
+    NSString *api = [@"https://api.github.com/repos/ultronxcore-art/Klyp/releases/tags/" stringByAppendingString:tag];
     NSURLSession *session = NSURLSession.sharedSession;
     [[session dataTaskWithRequest:request(api) completionHandler:^(NSData *data, NSURLResponse *r, NSError *error) {
         if (error || [(NSHTTPURLResponse *)r statusCode] != 200) return finish(SNIP_UPDATE_NETWORK, nil);
@@ -177,13 +167,12 @@ static void download(macos_context_t *mac, NSString *tag) {
         if (!size) return finish(SNIP_UPDATE_INVALID, nil);
         NSData *digest = [NSData dataWithBytes:sha length:sizeof(sha)];
         NSString *url = [NSString stringWithFormat:REPO @"/releases/download/%@/" @ASSET, tag];
-        NSURLSessionDownloadTask *task = [session downloadTaskWithRequest:request(url) completionHandler:^(NSURL *file, NSURLResponse *res, NSError *err) {
+        [[session downloadTaskWithRequest:request(url) completionHandler:^(NSURL *file, NSURLResponse *res, NSError *err) {
             if (err || !file || [(NSHTTPURLResponse *)res statusCode] != 200 || ![res.URL.scheme isEqualToString:@"https"])
                 return finish(SNIP_UPDATE_NETWORK, nil);
             if (!matches(file, size, digest)) return finish(SNIP_UPDATE_INVALID, nil);
             install(mac, file, tag);
-        }];
-        macos_download(task, SNIP_DOWNLOAD_UPDATE, size);
+        }] resume];
     }] resume];
 }
 

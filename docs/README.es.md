@@ -1,27 +1,23 @@
 <div align="center">
 
-<img src="../pics/icon.png" width="96" alt="icono de sniplite">
+<img src="../pics/icon.png" width="96" alt="icono de Klyp">
 
-# sniplite
+# Klyp
 
-**Una herramienta ligera y rápida para capturar y fijar imágenes**
+**Herramienta ultraligera y rápida para capturar pantalla y fijar imágenes**
 
 [![English](https://img.shields.io/badge/English-eaeef2?style=flat-square)](../README.md) [![简体中文](https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-eaeef2?style=flat-square)](README.zh-CN.md) [![繁體中文](https://img.shields.io/badge/%E7%B9%81%E9%AB%94%E4%B8%AD%E6%96%87-eaeef2?style=flat-square)](README.zh-TW.md) [![日本語](https://img.shields.io/badge/%E6%97%A5%E6%9C%AC%E8%AA%9E-eaeef2?style=flat-square)](README.ja.md) [![한국어](https://img.shields.io/badge/%ED%95%9C%EA%B5%AD%EC%96%B4-eaeef2?style=flat-square)](README.ko.md) [![Français](https://img.shields.io/badge/Fran%C3%A7ais-eaeef2?style=flat-square)](README.fr.md) [![Deutsch](https://img.shields.io/badge/Deutsch-eaeef2?style=flat-square)](README.de.md) [![Español](https://img.shields.io/badge/Espa%C3%B1ol-1677e5?style=flat-square)](README.es.md)
 
-[![versión](https://img.shields.io/github/v/release/MrTangLuyao/sniplite?label=versi%C3%B3n&style=flat-square&color=1677e5)](https://github.com/MrTangLuyao/sniplite/releases) [![sistema](https://img.shields.io/badge/sistema-Windows%20%2F%20macOS-3b82f6?style=flat-square)](#descargar) [![licencia](https://img.shields.io/badge/licencia-MIT-3b82f6?style=flat-square)](../LICENSE)
+[![versión](https://img.shields.io/github/v/tag/ultronxcore-art/Klyp?sort=date&label=versi%C3%B3n&style=flat-square&color=1677e5)](https://github.com/ultronxcore-art/Klyp/releases) [![sistema](https://img.shields.io/badge/sistema-Windows%2010%20%2F%2011-3b82f6?style=flat-square)](#descargar) [![licencia](https://img.shields.io/badge/licencia-MIT-3b82f6?style=flat-square)](../LICENSE)
 
-<a href="https://trendshift.io/repositories/360581" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/360581/weekly?language=Assembly" alt="Trendshift, Clasificación semanal de Assembly" width="250" height="55"></a>
-<a href="https://trendshift.io/repositories/360581" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/360581/daily?language=Assembly" alt="Trendshift, Clasificación diaria de Assembly" width="250" height="55"></a>
 
-[**Descargar**](#descargar) | [Atajos predeterminados](#atajos-predeterminados) | [Historial de cambios](../changelog.md)
-
-<a href="../pics/sniplite-2.0.webp"><img src="../pics/sniplite-2.0.webp" width="100%" alt="Novedades de sniplite 2.0"></a>
+[**Descargar**](#descargar) | [Atajos básicos](#atajos-básicos) | [Comparativa](#comparativa)
 
 <img src="../pics/demo-edit.png" alt="Selecciona una zona y dibuja encima círculos, flechas, texto y números" width="66%">
 <br>
-<img src="../pics/demo-select.png" alt="Antes de capturar, se detecta la ventana o el control bajo el cursor. La lupa muestra píxeles y colores" width="32.5%"> <img src="../pics/demo-pin.png" alt="Fija en pantalla una captura o un texto. La rueda hace zoom" width="32.5%">
+<img src="../pics/demo-select.png" alt="Antes de capturar, se detecta la ventana o el control bajo el cursor; la lupa muestra píxeles y colores" width="32.5%"> <img src="../pics/demo-pin.png" alt="Fija en pantalla una captura o un texto; la rueda hace zoom" width="32.5%">
 <br>
-<img src="../pics/demo-ocr.png" alt="Lee el texto de la selección. Una tabla conserva sus columnas" width="66%">
+<img src="../pics/demo-ocr.png" alt="Lee el texto de la selección; una tabla conserva sus columnas" width="66%">
 <br>
 <img src="../pics/demo-long.png" alt="Desplaza una página y se convierte en una sola captura larga" width="66%">
 
@@ -29,94 +25,102 @@
 
 ## Características
 
-- **Rápida** Las optimizaciones de bajo nivel para cada plataforma aceleran las capturas.
-- **Ligera** La descarga de `portable_extreme` ocupa menos de 500 KiB y no requiere instalar ningún entorno de ejecución adicional.
-- **Capturas** Captura una zona, una ventana o un elemento de la interfaz, incluso en varios monitores o con desplazamiento.
-- **Anotaciones** Añade flechas, texto o mosaicos y edítalos cuando quieras.
-- **Fijar en pantalla** Fija imágenes o texto en pantalla, ajusta el zoom con la rueda y pulsa Espacio para editar la imagen.
-- **Cuentagotas** Copia con un clic el valor HEX o RGB de cualquier píxel de la pantalla.
-- **Reconocimiento de texto** Extrae texto y tablas de imágenes sin conexión.
-- **Grabación** Graba una zona en MP4 o GIF y, en Windows, también en WMV.
-- **MCP** Permite que tu cliente MCP haga capturas y las anote directamente.
-- **Línea de comandos** Usa scripts para automatizar por lotes las capturas, el reconocimiento de texto y las grabaciones.
-- **Idiomas** La interfaz ofrece ocho idiomas y usa el del sistema de forma predeterminada.
+- **Rápido**: optimizado para x86_64 y Windows modernos, sacándoles todo el partido
+- **Ligero**: siempre con el objetivo de bajar de 500 KiB, sin runtimes extra
+- **Fijar**: fija capturas o texto siempre encima, con zoom en la rueda
+- **Anotar**: flechas, formas, texto, mosaico, foco, lupa y cuentagotas
+- **Editar**: vuelve a editar anotaciones y cambia el orden de capas
+- **OCR**: reconocimiento offline de texto y tablas (opcional)
+- **Captura larga**: desplazamiento automático y unión sobre la marcha
+- **Grabar**: graba cualquier zona en MP4, WMV o GIF
+- **Limpio**: gratis, código abierto, sin anuncios ni telemetría
+- **Multilingüe**: 8 idiomas incluidos; sigue a Windows por defecto
 
 > [!IMPORTANT]
-> Muchas de las interacciones de sniplite se inspiran en Snipaste. Gracias a su desarrollador por cuidar tanto la experiencia de uso.
+> Muchas interacciones de este proyecto están tomadas de Snipaste: su manejo es sencillamente demasiado bueno. Mis respetos al desarrollador de Snipaste.
 
 ## Descargar
 
-Windows 10 2004+ / 11 (x64)　|　macOS 14+ (Apple silicon / Intel)
+Descarga el instalador o la versión portable en [Releases](https://github.com/ultronxcore-art/Klyp/releases/latest).
 
-Actualiza la edición instalada desde la aplicación y las portátiles manualmente desde [Releases](https://github.com/MrTangLuyao/sniplite/releases/latest).
+- **Instalador estándar**: `Klyp_win_setup_amd64.exe`
+- **Portable**: `Klyp.exe`
 
-| Edición | Grabación | OCR | MCP | Actualización desde la aplicación |
-| --- | --- | --- | --- | --- |
-| Instalada | Sí | PP-OCR bajo demanda | Sí | Sí |
-| Portátil `portable_full` | Sí | Incluye PP-OCRv6 Tiny | Sí | No |
-| Portátil `portable_standard` | Sí | No | No | No |
-| Portátil `portable_extreme` | No | No | No | No |
 
-Si usas la versión 1.7.0 o 1.7.1 en Windows, instala la actualización manualmente una vez en la carpeta original.
 
-En Mac, arrastra sniplite a Aplicaciones y permite la grabación de pantalla al abrir la aplicación por primera vez.
 
-El reconocimiento en línea envía la imagen al servicio elegido, como explica la [guía de OCR](ocr.md).
+## Compatibilidad
 
-## Atajos predeterminados
+- **Sistema**: Windows 10 2004+
+- **Arquitectura**: solo x86-64 (amd64)
+- **Pantalla**: varios monitores, escalado DPI mixto y HDR
+- **Dependencias**: cero runtimes adicionales
+- **Limitaciones**: graba un monitor a la vez; no graba contenido protegido por DRM
 
-| Acción | Windows | macOS |
-| --- | --- | --- |
-| Iniciar una captura | `F1` | `F1` |
-| Guardar la pantalla bajo el puntero | `Mayús+F1` | `Mayús+F1` |
-| Fijar el contenido del portapapeles | `F3` | `F3` |
-| Ocultar o mostrar las imágenes fijadas | `Mayús+F3` | `Mayús+F3` |
-| Reconocer texto | `F4` | `F4` |
-| Reconocer y copiar texto | `Mayús+F4` | `Mayús+F4` |
-| Elegir la zona de grabación o detener la grabación (global) | `Ctrl+Mayús+R` | `Control+Mayús+R` |
-| Copiar la selección | `Intro` | `Retorno` |
-| Guardar la selección | `Ctrl+S` | `Cmd+S` |
-| Fijar la selección | `Ctrl+T` | `Cmd+T` |
-| Capturar con desplazamiento | `Ctrl+L` | `Cmd+L` |
-| Grabar la selección en vídeo | `Ctrl+Mayús+R` | `Cmd+Mayús+R` |
-| Editar una imagen fijada | `Espacio` | `Espacio` |
-| Cancelar | `Esc` | `Esc` |
+## Atajos básicos
 
-Abre **Ajustes > Atajos** desde el área de notificación de Windows o la barra de menús del Mac. En algunos teclados de Mac tendrás que mantener pulsada `Fn` para usar las teclas de función.
-
-<img src="../pics/ui/en.png" alt="Ajustes de sniplite" width="66%">
-
-## Historial
-
-Al iniciar una captura, pulsa `R` para recuperar la última selección o `PgUp` para abrir el historial.
-
-Con el puntero sobre una imagen fijada, mantén pulsada `Alt` (`Option` en Mac) y usa `↑` o `↓` para recorrer el historial, o pulsa `Esc` para volver a la original.
-
-## Línea de comandos y MCP
-
-| Comando | Resultado |
+| Tecla | Acción |
 | --- | --- |
-| `sniplite capture` | Inicia una captura |
-| `sniplite pin` | Fija el contenido del portapapeles |
-| `sniplite pick` | Abre el cuentagotas |
-| `sniplite ocr` | Permite seleccionar una zona para reconocer texto |
-| `sniplite record select` | Permite elegir la zona de grabación |
-| `sniplite mcp config` | Muestra la configuración de MCP |
-| `sniplite ocr image.png --json` | Reconoce el texto de una imagen y lo devuelve en JSON |
-| `sniplite capture --full --out shot.png` | Guarda una captura de pantalla completa |
-| `sniplite capture --rect 0,0,800,600 --pin` | Captura la zona indicada y la fija en pantalla |
+| `F1` | Capturar |
+| `F3` | Fijar (imagen o texto del portapapeles) |
+| `Shift+F3` | Ocultar / mostrar todo lo fijado |
+| `F4` | Capturar y OCR (requiere módulo OCR) |
+| `Enter` | Copiar |
+| `Ctrl+S` | Guardar |
+| `Ctrl+T` / `Clic central` | Fijar directamente |
+| `Ctrl+L` | Captura larga |
+| `Ctrl+Shift+R` | Grabar pantalla (MP4 / WMV / GIF) |
+| `Esc` | Cancelar |
 
-Consulta `sniplite help` para ver todos los comandos y la [guía de automatización](automation.md) para ver más ejemplos.
+Clic derecho en el icono de la bandeja → **Ajustes** para ver más atajos y opciones. Casi todos son personalizables.
+
+<img src="../pics/ui/en.png" alt="Ajustes de Klyp" width="66%">
+
+## Línea de comandos
+
+Funciona en terminal o scripts tanto en la versión instalada como en la portable. Ejecuta `Klyp help` para ver la ayuda.
+
+| Comando | Acción |
+| --- | --- |
+| `Klyp capture` | Captura interactiva (como `F1`) |
+| `Klyp capture --full --out a.png` | Pantalla completa sin interfaz a archivo |
+| `Klyp capture --rect 0,0,800,600` | Zona sin interfaz al portapapeles |
+| `Klyp capture --wait --once` | Espera a terminar; sale después si no estaba abierto |
+| `Klyp pin [imagen]` | Fija una imagen (o el portapapeles) |
+| `Klyp pick` | Abre el cuentagotas |
+| `Klyp ocr [--copy]` | OCR en zona (`--copy` copia al instante) |
+| `Klyp settings [página]` | Abre Ajustes (`ocr`, `hotkeys`, `record`, etc.) |
+| `Klyp update [--install]` | Busca actualizaciones (`--install` instala) |
+| `Klyp status` / `quit` / `version` | Estado / salir / versión |
+
+<sub>La línea de comandos seguirá mejorando en próximas versiones.</sub>
+
+- **Salidas combinadas**: `capture` combina `--out <archivo|carpeta>`, `--clip` y `--pin`
+- **Ideal para scripts**: salida `--json` y códigos de salida estándar (`0` ok, `6` cancelado, etc.)
+- **Cambio temporal**: `Klyp start --gdi` usa menos RAM; `--dxgi` vuelve al modo rápido
+
+## Comparativa
+
+| Herramienta | Descarga | RAM en reposo | Atajo → listo |
+| --- | --- | --- | --- |
+| **Klyp** | 0,4 MB | 11 MB | 12 ms |
+| Snipaste 2.11.3 | 19 MB | 50 MB | 121 ms |
+| PixPin 3.6.6 | 66 MB | 31 MB | 142 ms |
+| Greenshot 1.3.328 | 4 MB | 16 MB | 252 ms |
+| Flameshot 15.0.0 | 18 MB | 6 MB | N/D |
+| ShareX 22.4.0 | 139 MB | 58 MB | N/D |
+
+<sub>Prueba orientativa, solo como referencia.</sub>
 
 ## Compilar
 
-Instala Zig 0.17.1 y ejecuta `zig build` en la raíz del proyecto para generar el ejecutable en `zig-out/bin`.
-
-Ejecuta `zig build test` para las pruebas y `zig build package` para crear los paquetes, según la [guía de compilación](architecture.md#building).
+Instala [w64devkit](https://github.com/skeeto/w64devkit) (o MinGW-w64) y [NSIS 3 Unicode](https://nsis.sourceforge.io/), añádelos al `PATH` y ejecuta `build.bat`.
 
 ## Licencia
 
-sniplite se distribuye bajo la [licencia MIT](../LICENSE). En [sniplite-ocr](https://github.com/MrTangLuyao/sniplite-ocr) puedes consultar el origen y las licencias del módulo opcional de reconocimiento local.
+Código abierto bajo licencia [MIT](../LICENSE).
 
-- [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT) y, en Windows, las [bibliotecas de ejecución de VC++](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files).
-- Modelos de [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) (Apache 2.0) convertidos a ONNX por [RapidOCR](https://github.com/RapidAI/RapidOCR).
+El ejecutable principal solo usa bibliotecas del sistema de Windows. El módulo OCR offline opcional incluye:
+
+- [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT) y el [runtime de VC++](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files)
+- Modelos PP-OCRv6 de [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) (Apache 2.0), convertidos a ONNX por [RapidOCR](https://github.com/RapidAI/RapidOCR)

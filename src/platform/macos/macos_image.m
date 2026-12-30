@@ -12,79 +12,6 @@
 #include <string.h>
 #include <unistd.h>
 
-/* A screen frame can inherit headroom from another window. Preserve SDR
- * reference white even when drawing a small part of that frame. */
-void macos_draw_srgb(CGContextRef dc, CGRect rect, CGImageRef image) {
-    if (@available(macOS 15.0, *)) {
-        if (CGImageGetContentHeadroom(image) > 1 &&
-            CGContextDrawImageApplyingToneMapping(dc, rect, image, kCGToneMappingNone, NULL)) return;
-    }
-    CGContextDrawImage(dc, rect, image);
-}
-
-/* The desktop's headroom includes highlights outside the selection. */
-float macos_content_headroom(CGImageRef image) {
-    if (@available(macOS 26.0, *)) {
-        float peak = CGImageCalculateContentHeadroom(image);
-        return peak > 1.005f ? peak : 1;
-    }
-    if (@available(macOS 15.0, *)) {
-        /* Older systems lack a content scan. Inspect the linear crop in
-         * small strips to avoid a second full-size floating-point image. */
-        size_t w = CGImageGetWidth(image), h = CGImageGetHeight(image);
-        CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceExtendedLinearSRGB);
-        CGContextRef dc = CGBitmapContextCreate(NULL, w, 16, 16, w * 8, cs,
-            kCGBitmapByteOrder16Little | kCGImageAlphaPremultipliedLast | kCGBitmapFloatComponents);
-        CGColorSpaceRelease(cs);
-        if (!dc) return fmaxf(1, CGImageGetContentHeadroom(image));
-        CGContextSetBlendMode(dc, kCGBlendModeCopy);
-        const __fp16 *p = CGBitmapContextGetData(dc);
-        float peak = 1;
-        for (size_t y = 0; y < h; y += 16) {
-            CGContextDrawImage(dc, CGRectMake(0, 16.0 + y - h, w, h), image);
-            for (size_t i = 0; i < w * MIN(16, h - y) * 4; i += 4)
-                peak = fmaxf(peak, p[i] * 0.2126f + p[i+1] * 0.7152f + p[i+2] * 0.0722f);
-        }
-        CGContextRelease(dc);
-        return peak > 1.005f ? peak : 1;
-    }
-    return 1;
-}
-
-/* Only SDR exports roll off highlights. Samples and live pins keep their
- * original reference white even on a desktop playing HDR content. */
-void macos_draw_sdr(CGContextRef dc, CGRect rect, CGImageRef image) {
-    if (@available(macOS 15.0, *)) {
-        if (CGImageGetContentHeadroom(image) > 1) {
-            float peak = macos_content_headroom(image);
-            if (peak > 1) {
-                CGImageRef tagged = CGImageCreateCopyWithContentHeadroom(peak, image);
-                bool ok = CGContextDrawImageApplyingToneMapping(dc, rect, tagged ?: image,
-                                                                kCGToneMappingReferenceWhiteBased, NULL);
-                if (tagged) CGImageRelease(tagged);
-                if (ok) return;
-            }
-        }
-    }
-    macos_draw_srgb(dc, rect, image);
-}
-
-/* PQ files can declare much more headroom than their actual pixels need.
- * Display native values once and release EDR when a pin becomes SDR. */
-void macos_layer_image(CALayer *layer, CGImageRef image) {
-    CGColorSpaceRef space = CGImageGetColorSpace(image);
-    BOOL hdr = space && CGColorSpaceUsesITUR_2100TF(space);
-    if (@available(macOS 15.0, *)) {
-        hdr |= CGImageGetContentHeadroom(image) > 1;
-        layer.toneMapMode = hdr ? CAToneMapModeNever : CAToneMapModeAutomatic;
-    }
-    if (@available(macOS 26.0, *))
-        layer.preferredDynamicRange = hdr ? CADynamicRangeHigh : CADynamicRangeStandard;
-    else
-        layer.wantsExtendedDynamicRangeContent = hdr;
-    layer.contents = (__bridge id)image;
-}
-
 /* owner is NULL for borrowed pixels. */
 static void release_pixels(void *owner, const void *data, size_t size) {
     (void)data;
@@ -140,26 +67,6 @@ static CGImageRef for_encoding(const uint32_t *px, int32_t w, int32_t h, int32_t
     return px && w > 0 && h > 0 ? packed_image(px, w, h, NULL) : NULL;
 }
 
-/* ImageIO otherwise clips floating-point highlights to white. Keep the
- * original pin intact and convert only when copying or saving. */
-static CGImageRef export_image(CGImageRef img, bool hdr) {
-    size_t w = CGImageGetWidth(img), h = CGImageGetHeight(img);
-    if (!hdr && CGImageGetBitsPerComponent(img) <= 8) return CGImageRetain(img);
-    CGColorSpaceRef cs = CGColorSpaceCreateWithName(hdr ? kCGColorSpaceITUR_2100_PQ : kCGColorSpaceSRGB);
-    CGBitmapInfo info = hdr ? kCGBitmapByteOrder16Little | kCGImageAlphaPremultipliedLast :
-                              kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst;
-    CGContextRef dc = CGBitmapContextCreate(NULL, w, h, hdr ? 16 : 8, w * (hdr ? 8 : 4), cs, info);
-    CGColorSpaceRelease(cs);
-    if (!dc) return NULL;
-    CGContextSetBlendMode(dc, kCGBlendModeCopy);
-    CGRect bounds = CGRectMake(0, 0, w, h);
-    if (hdr) CGContextDrawImage(dc, bounds, img);
-    else macos_draw_sdr(dc, bounds, img);
-    CGImageRef result = CGBitmapContextCreateImage(dc);
-    CGContextRelease(dc);
-    return result;
-}
-
 static bool encode(CGImageRef img, CGImageDestinationRef dest) {
     if (!dest) return false;
     CGImageDestinationAddImage(dest, img, NULL);
@@ -168,35 +75,21 @@ static bool encode(CGImageRef img, CGImageDestinationRef dest) {
     return ok;
 }
 
-static bool copy_image(CGImageRef img, NSPasteboard *pb, bool hdr) {
-    CGImageRef out = export_image(img, hdr);
-    if (!out) return false;
+bool macos_copy_cgimage(CGImageRef img, NSPasteboard *pb) {
+    if (!img) return false;
     NSMutableData *png = [NSMutableData data];
-    bool ok = encode(out, CGImageDestinationCreateWithData((__bridge CFMutableDataRef)png,
-            (__bridge CFStringRef)UTTypePNG.identifier, 1, NULL));
-    CGImageRelease(out);
-    if (!ok) return false;
-    if (hdr) {
-        CGImageRef sdr = export_image(img, false);
-        if (!sdr) return false;
-        ok = macos_write_hdr(pb, png, sdr);
-        CGImageRelease(sdr);
-        return ok;
-    }
+    if (!encode(img, CGImageDestinationCreateWithData((__bridge CFMutableDataRef)png,
+            (__bridge CFStringRef)UTTypePNG.identifier, 1, NULL))) return false;
     [pb clearContents];
     return [pb setData:png forType:NSPasteboardTypePNG];
-}
-
-bool macos_copy_cgimage(CGImageRef img, NSPasteboard *pb) {
-    return img && copy_image(img, pb, snip_core_settings().hdr_output && macos_has_hdr_pixels(img));
 }
 
 bool macos_clipboard_write_image(void *ctx, const uint32_t *px, int32_t w, int32_t h, int32_t stride) {
     (void)ctx;
     CGImageRef img = for_encoding(px, w, h, stride);
-    bool ok = img && copy_image(img, NSPasteboard.generalPasteboard, false);
-    if (img) CGImageRelease(img);
-    if (!ok && snip_core_is_capturing()) macos_image_error(macos_label("Copy failed"));
+    if (!img) return false;
+    bool ok = macos_copy_cgimage(img, NSPasteboard.generalPasteboard);
+    CGImageRelease(img);
     return ok;
 }
 
@@ -218,13 +111,10 @@ static size_t image_write(void *info, const void *bytes, size_t size) {
     return sent;
 }
 
-bool macos_encode_fd(macos_context_t *mac, int fd, const uint32_t *px, int w, int h, snip_image_format_t format,
+bool macos_encode_fd(int fd, const uint32_t *px, int w, int h, snip_image_format_t format,
                      const uint8_t *png, size_t length) {
     if (png && format == SNIP_FORMAT_PNG) return length && image_write(&fd, png, length) == length;
-    CGImageRef source = macos_selection_image(mac, w, h);
-    bool hdr = format == SNIP_FORMAT_PNG && snip_core_settings().hdr_output && macos_has_hdr_pixels(source);
-    CGImageRef img = source ? export_image(source, hdr) : for_encoding(px, w, h, w);
-    if (source) CGImageRelease(source);
+    CGImageRef img = for_encoding(px, w, h, w);
     if (!img) return false;
     const CGDataConsumerCallbacks callbacks = {image_write, NULL};
     CGDataConsumerRef sink = CGDataConsumerCreate(&fd, &callbacks);
@@ -237,19 +127,14 @@ bool macos_encode_fd(macos_context_t *mac, int fd, const uint32_t *px, int w, in
 
 bool macos_save_cgimage(CGImageRef img, NSURL *url, snip_image_format_t format) {
     if (!img || !url) return false;
-    CGImageRef out = export_image(img, format == SNIP_FORMAT_PNG && snip_core_settings().hdr_output && macos_has_hdr_pixels(img));
-    if (!out) return false;
-    bool ok = encode(out, CGImageDestinationCreateWithURL((__bridge CFURLRef)url,
+    return encode(img, CGImageDestinationCreateWithURL((__bridge CFURLRef)url,
         (__bridge CFStringRef)image_type(format).identifier, 1, NULL));
-    CGImageRelease(out);
-    return ok;
 }
 
 bool macos_save_bgra(const uint32_t *px, int32_t w, int32_t h, int32_t stride, NSURL *url, snip_image_format_t format) {
     CGImageRef img = for_encoding(px, w, h, stride);
     if (!img) return false;
-    bool ok = url && encode(img, CGImageDestinationCreateWithURL((__bridge CFURLRef)url,
-        (__bridge CFStringRef)image_type(format).identifier, 1, NULL));
+    bool ok = macos_save_cgimage(img, url, format);
     CGImageRelease(img);
     return ok;
 }

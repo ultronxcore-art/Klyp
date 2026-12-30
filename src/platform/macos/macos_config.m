@@ -19,8 +19,8 @@ static NSString *active_config, *import_to;
 
 static NSString *default_config_path(void) {
     NSString *base = [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES) firstObject];
-    NSString *dir = [base stringByAppendingPathComponent:@"sniplite"];
-    return [dir stringByAppendingPathComponent:@"sniplite.ini"];
+    NSString *dir = [base stringByAppendingPathComponent:@"Klyp"];
+    return [dir stringByAppendingPathComponent:@"Klyp.ini"];
 }
 
 enum { config_limit = 1024 * 1024 };
@@ -115,7 +115,7 @@ static BOOL config_file_ok(NSString *path) {
 BOOL macos_use_config_directory(NSString *dir) {
     NSString *base = default_config_path();
     BOOL original = [dir isEqualToString:base.stringByDeletingLastPathComponent];
-    NSString *next = original ? base : [dir stringByAppendingPathComponent:@"sniplite.ini"];
+    NSString *next = original ? base : [dir stringByAppendingPathComponent:@"Klyp.ini"];
     if ([next isEqualToString:active_config]) return YES;
     if ([next lengthOfBytesUsingEncoding:NSUTF8StringEncoding] >= 1023) return NO;
     if (!config_file_ok(next)) {
@@ -127,9 +127,9 @@ BOOL macos_use_config_directory(NSString *dir) {
         if (!saved) return NO;
     }
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    [defaults removeObjectForKey:@"sniplite-next.config"];
-    if (original) [defaults removeObjectForKey:@"sniplite.config"];
-    else [defaults setObject:next forKey:@"sniplite.config"];
+    [defaults removeObjectForKey:@"Klyp-next.config"];
+    if (original) [defaults removeObjectForKey:@"Klyp.config"];
+    else [defaults setObject:next forKey:@"Klyp.config"];
     active_config = next;
     import_to = nil;
     snip_core_reload_config();
@@ -139,13 +139,13 @@ BOOL macos_use_config_directory(NSString *dir) {
 /* Respect an explicit folder choice. Prefer an existing 1.x INI in that
  * directory, otherwise read the preview INI until the first successful save. */
 static NSString *resolve_config(NSString *base, NSUserDefaults *defaults) {
-    NSString *file = [defaults stringForKey:@"sniplite.config"];
-    if (file.isAbsolutePath && [file.lastPathComponent isEqualToString:@"sniplite.ini"] && config_file_ok(file))
+    NSString *file = [defaults stringForKey:@"Klyp.config"];
+    if (file.isAbsolutePath && [file.lastPathComponent isEqualToString:@"Klyp.ini"] && config_file_ok(file))
         return file;
 
-    NSString *old = [defaults stringForKey:@"sniplite-next.config"];
-    if (old.isAbsolutePath && [old.lastPathComponent isEqualToString:@"sniplite-next.ini"]) {
-        NSString *next = [old.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"sniplite.ini"];
+    NSString *old = [defaults stringForKey:@"Klyp-next.config"];
+    if (old.isAbsolutePath && [old.lastPathComponent isEqualToString:@"Klyp-next.ini"]) {
+        NSString *next = [old.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"Klyp.ini"];
         if (config_file_ok(next)) return next;
         if (config_file_ok(old)) {
             import_to = next;
@@ -153,7 +153,7 @@ static NSString *resolve_config(NSString *base, NSUserDefaults *defaults) {
         }
     }
     NSString *support = base.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent;
-    old = [support stringByAppendingPathComponent:@"sniplite-next/sniplite.ini"];
+    old = [support stringByAppendingPathComponent:@"Klyp-next/Klyp.ini"];
     if (![NSFileManager.defaultManager fileExistsAtPath:base] && config_file_ok(old)) {
         import_to = base;
         return old;

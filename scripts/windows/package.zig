@@ -1,15 +1,13 @@
 //
 // package.zig
 //
-// Installer and bundled portable artifacts use separately compiled executables.
+// Every Windows package uses the same executable and no bundled OCR module.
 
 const std = @import("std");
 const Io = std.Io;
 const mem = std.mem;
-const Archive = @import("archive.zig");
 const Build = @This();
 
-const models = "ocr-2/sniplite_ocr.zip";
 const max_archive = 16 * 1024 * 1024;
 
 io: Io,
@@ -34,61 +32,21 @@ fn run(b: Build, argv: []const []const u8) !void {
     }
 }
 
-fn resources(b: Build) ![]const u8 {
-    try b.out.createDirPath(b.io, "ocr-2");
-    const sources = [_][]const u8{
-        "https://github.com/MrTangLuyao/sniplite-ocr/releases/download/" ++ models,
-        "https://github.com/MrTangLuyao/sniplite/releases/download/" ++ models,
-    };
-    const model_hash = "95f755e54b201f0276e6e024300ff9185486774301cdfdeae57dc874caffb29e";
-    const limit: Io.Limit = .limited(12_000_000);
-    var save = false;
-    const bytes = b.out.readFileAlloc(b.io, models, b.arena, limit) catch |err| blk: {
-        if (err != error.FileNotFound) return err;
-        for (sources) |url| {
-            const result = try std.process.run(b.arena, b.io, .{
-                .argv = &.{ "curl.exe", "--disable", "-fsSL", "--proto", "=https", "--retry", "3", "--max-time", "90", url },
-                .stdout_limit = limit,
-            });
-            if (!result.term.success()) continue;
-            save = true;
-            break :blk result.stdout;
-        }
-        return error.DownloadFailed;
-    };
-    if (!mem.eql(u8, &std.fmt.bytesToHex(Archive.digest(bytes), .lower), model_hash))
-        return error.UnexpectedDigest;
-    if (save) try b.out.writeFile(b.io, .{ .sub_path = models, .data = bytes });
-    return bytes;
-}
-
-fn package(b: Build, budget: usize, nsis: []const u8, filename: []const u8, input: []const u8, version: []const u8, file_version: []const u8) !void {
-    const plain = try Io.Dir.cwd().realPathFileAlloc(b.io, input, b.arena);
-    const app = try Io.Dir.cwd().readFileAlloc(b.io, plain, b.arena, .limited(max_archive));
-    if (app.len > budget) std.log.warn("{s} exceeds the size target ({d} > {d} bytes)", .{ filename, app.len, budget });
+fn package(b: Build, budget: usize, nsis: []const u8) !void {
+    try b.out.createDirPath(b.io, "ocr-build");
+    const plain = "bin/Klyp.exe";
+    const app = try b.out.readFileAlloc(b.io, plain, b.arena, .limited(max_archive));
+    if (app.len > budget) std.log.warn("Klyp.exe exceeds the size target ({d} > {d} bytes)", .{ app.len, budget });
+    try b.installer(nsis, plain);
     try b.out.createDirPath(b.io, "packages");
-    if (mem.eql(u8, filename, "sniplite.exe")) {
-        try b.out.createDirPath(b.io, "ocr-build");
-        try b.installer(nsis, plain, version, file_version);
-        // Keep the asset name used by existing 1.x update clients.
-        const setup = "sniplite_win_setup_amd64.exe";
-        try b.out.rename("ocr-build/" ++ setup, b.out, "packages/" ++ setup, b.io);
-        return;
-    }
-    const data = try b.resources();
-    var archive = try Archive.init(b.arena, data);
-    try archive.add("sniplite.exe", app);
-    const bytes = try archive.finish();
-    if (app.len + bytes.len > max_archive) return error.PackageTooLarge;
-    const dest = try std.fs.path.join(b.arena, &.{ "packages", filename });
-    var portable = try b.out.createFileAtomic(b.io, dest, .{ .replace = true });
-    defer portable.deinit(b.io);
-    try portable.file.writeStreamingAll(b.io, app);
-    try portable.file.writeStreamingAll(b.io, bytes);
-    try portable.replace(b.io);
+    try b.out.copyFile(plain, b.out, "packages/Klyp.exe", b.io, .{});
+    // The existing OCR portable updater requests this filename.
+    try b.out.copyFile(plain, b.out, "packages/Klyp-ocr.exe", b.io, .{});
+    const setup = "Klyp_win_setup_amd64.exe";
+    try b.out.rename("ocr-build/" ++ setup, b.out, "packages/" ++ setup, b.io);
 }
 
-fn installer(b: Build, nsis: []const u8, app: []const u8, version: []const u8, file_version: []const u8) !void {
+fn installer(b: Build, nsis: []const u8, app: []const u8) !void {
     const console = try b.path("ocr-build/sniplite.com");
     const object = try b.path("ocr-build/console.obj");
     // The C compiler needs the Windows SDK headers. Omit the CRT at link time only.
@@ -108,12 +66,10 @@ fn installer(b: Build, nsis: []const u8, app: []const u8, version: []const u8, f
     });
     try b.run(&.{
         nsis, "/V2", "/INPUTCHARSET", "UTF8",
-        try std.fmt.allocPrint(b.arena, "/DAPP={s}", .{app}),
+        try std.fmt.allocPrint(b.arena, "/DAPP={s}", .{try b.path(app)}),
         try std.fmt.allocPrint(b.arena, "/DOUT={s}", .{try b.path("ocr-build")}),
         try std.fmt.allocPrint(b.arena, "/DCONSOLE={s}", .{console}),
-        try std.fmt.allocPrint(b.arena, "/DVERSION={s}", .{version}),
-        try std.fmt.allocPrint(b.arena, "/DFILEVERSION={s}", .{file_version}),
-        "scripts/windows/setup.nsi",
+        "/DVERSION=1.0.1", "/DFILEVERSION=1.0.1.0", "scripts/windows/setup.nsi",
     });
     // zig fmt: on
 }
@@ -131,13 +87,13 @@ pub fn main(init: std.process.Init) !void {
         .root = try out.realPathFileAlloc(init.io, ".", arena),
         .zig = args[3],
     };
-    if (!mem.eql(u8, args[1], "package") or args.len < 9) return error.MissingBuildArguments;
-    const nsis = if (args.len > 9) args[9] else blk: {
+    if (!mem.eql(u8, args[1], "package") or args.len < 5) return error.MissingBuildArguments;
+    const nsis = if (args.len > 5) args[5] else blk: {
         if (init.environ_map.get("ProgramFiles(x86)")) |base| {
             const path_name = try std.fs.path.join(arena, &.{ base, "NSIS", "makensis.exe" });
             if (Io.Dir.cwd().access(init.io, path_name, .{})) |_| break :blk path_name else |_| {}
         }
         break :blk "makensis.exe";
     };
-    try b.package(try std.fmt.parseInt(usize, args[4], 10), nsis, args[5], args[6], args[7], args[8]);
+    try b.package(try std.fmt.parseInt(usize, args[4], 10), nsis);
 }

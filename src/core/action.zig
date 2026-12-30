@@ -20,26 +20,9 @@ pub const Action = enum(c_int) {
     save_screen = 13,
     save_window = 14,
     close_pins = 15,
-    size_capture = 16,
-    restore_pin = 17,
 };
 
-// Shared by the capture overlay and both native history windows.
-pub fn history_direction(key: u32, modifiers: u32) i32 {
-    if (modifiers == types.MOD_ALT) return switch (key) {
-        38 => -1, // Up
-        40 => 1, // Down
-        else => 0,
-    };
-    if (modifiers != 0) return 0;
-    return switch (key) {
-        33, 188 => -1, // PgUp, comma
-        34, 190 => 1, // PgDn, period
-        else => 0,
-    };
-}
-
-pub const HOTKEY_COUNT = 13;
+pub const HOTKEY_COUNT = 11;
 pub const TemporaryKeys = [HOTKEY_COUNT][32]u8;
 
 pub const HotkeySlot = enum(usize) {
@@ -54,48 +37,7 @@ pub const HotkeySlot = enum(usize) {
     ocr_copy = 8,
     long_shot = 9,
     save_window = 10,
-    size_capture = 11,
-    restore_pin = 12,
-
-    // Editor shortcuts follow the global slots and remain optional.
-    pub fn required(index: usize) bool {
-        if (index >= HOTKEY_COUNT) return false;
-        return switch (@as(HotkeySlot, @fromBackingInt(index))) {
-            .record => @import("features").record,
-            else => false,
-        };
-    }
 };
-
-// Keep slot numbers stable when sharing one INI across editions.
-const features = @import("features");
-
-pub fn global_available(index: usize) bool {
-    if (index >= HOTKEY_COUNT) return false;
-    return switch (@as(HotkeySlot, @fromBackingInt(index))) {
-        .record => features.record,
-        .ocr, .ocr_copy => features.ocr,
-        else => true,
-    };
-}
-
-pub fn editor_available(index: usize) bool {
-    if (index >= EDITOR_COUNT) return false;
-    return switch (@as(EditorAction, @fromBackingInt(@intCast(index + 1)))) {
-        .record, .gif => features.record,
-        .ocr, .ocr_copy => features.ocr,
-        else => true,
-    };
-}
-
-pub fn page_available(index: usize) bool {
-    return switch (index) {
-        3 => features.record,
-        5, 10 => features.ocr,
-        8 => features.update,
-        else => index <= 9,
-    };
-}
 
 pub const DEFAULT_HOTKEYS: [HOTKEY_COUNT][]const u8 = .{
     "F1",
@@ -104,11 +46,9 @@ pub const DEFAULT_HOTKEYS: [HOTKEY_COUNT][]const u8 = .{
     "F3",
     "Shift+F3",
     "None",
-    "Ctrl+Shift+R",
+    "None",
     "F4",
     "Shift+F4",
-    "None",
-    "None",
     "None",
     "None",
 };
@@ -313,7 +253,7 @@ pub fn editor_binding(bindings: *const [EDITOR_COUNT]Hotkey, event: *const types
     const hk = editor_key(key, mods) orelse return .none;
     const keys = if (synthetic) &DEFAULT_EDITOR_KEYS else bindings;
     for (keys, 0..) |binding, i| {
-        if (std.meta.eql(binding, hk) and editor_available(i)) return @fromBackingInt(@intCast(i + 1));
+        if (std.meta.eql(binding, hk)) return @fromBackingInt(@intCast(i + 1));
     }
     if (std.meta.eql(hk, ctrl_shift('Z')) and std.meta.eql(keys[@backingInt(EditorAction.redo) - 1], ctrl('Y'))) return .redo;
     return .none;
@@ -334,7 +274,5 @@ pub fn command(slot: HotkeySlot) Action {
         .ocr_copy => .ocr_copy,
         .long_shot => .long_capture,
         .save_window => .save_window,
-        .size_capture => .size_capture,
-        .restore_pin => .restore_pin,
     };
 }

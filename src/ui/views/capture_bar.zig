@@ -66,9 +66,8 @@ pub const Actions = struct {
     pub fn visible(id: ToolbarButtonId, pin: bool, ocr: bool) bool {
         return switch (id) {
             .none => false,
-            .action_long => !pin,
-            .action_rec => !pin and @import("features").record,
-            .action_ocr, .action_ocr_copy => ocr and @import("features").ocr,
+            .action_long, .action_rec => !pin,
+            .action_ocr, .action_ocr_copy => ocr,
             else => true,
         };
     }
@@ -104,6 +103,9 @@ pub const PropActionId = enum(u8) {
     caption_frame,
     select_font,
     caption_tail,
+    number_dec,
+    number_value,
+    number_inc,
 };
 
 // The command dispatcher and the localized hints share the same bindings.
@@ -142,6 +144,8 @@ pub const Hover = struct {
         const action = button_keys[@backingInt(id)];
         const name = switch (id) {
             .tool_star => l.tr(.star),
+            .tool_number => l.tr(.number_hint),
+            .tool_text => l.tr(.text_hint),
             .action_pin => l.tr(.pin_to_the_screen),
             .action_close => return l.tr(.cancel_esc),
             .action_ok => if (pin) return l.tr(.done_enter) else l.tr(.copy_enter),
@@ -186,6 +190,9 @@ pub const Hover = struct {
                 .text_outline => l.tr(.text_outline),
                 .caption_frame => if (state.tool == .text) l.tr(.text_background) else l.tr(.caption_frame),
                 .caption_tail => l.tr(.caption_tail),
+                .number_dec => l.tr(.number_dec),
+                .number_value => l.tr(.number_value),
+                .number_inc => l.tr(.number_inc),
                 .select_font => blk: {
                     const name = state.font_name(cfg);
                     break :blk std.fmt.bufPrint(buf, "{s}  {s}", .{ l.tr(.select_font), name }) catch name;
@@ -251,6 +258,8 @@ pub const PropBarState = struct {
     family: ?[*:0]const u8 = null,
     caption_frame: bool = true,
     caption_tail: bool = true,
+    next_number: u32 = 1,
+    editing_number: bool = false,
     has_picked: bool = false,
     sampling_color: bool = false,
     can_front: bool = false,
@@ -307,6 +316,7 @@ pub const PropBarState = struct {
             .bring_front => !self.can_front,
             .send_back => !self.can_back,
             .caption_tail => !self.caption_frame,
+            .number_dec => self.next_number <= 1,
             .color_sampler => self.color_index >= types.PALETTE_SIZE,
             else => false,
         };
@@ -499,8 +509,8 @@ pub const ToolbarLayout = struct {
     size_rects: [3]Rect = @splat(.{}),
     color_rects: [types.PALETTE_SIZE]Rect = @splat(.{}),
     slider: Rect = .{},
-    action_rects: [9]Rect = @splat(.{}),
-    action_ids: [9]PropActionId = @splat(.none),
+    action_rects: [12]Rect = @splat(.{}),
+    action_ids: [12]PropActionId = @splat(.none),
     action_count: usize = 0,
     stroke: u8 = 0,
     button: i32 = 30,
@@ -581,7 +591,13 @@ pub const ToolbarLayout = struct {
                     row.action(.text_italic, 1);
                     row.action(.text_shadow, 1);
                     row.action(.text_outline, 1);
-                } else row.action(.caption_tail, 1);
+                } else {
+                    row.action(.number_dec, 1);
+                    row.action(.number_value, 2);
+                    row.action(.number_inc, 1);
+                    row.separate();
+                    row.action(.caption_tail, 1);
+                }
                 row.action(.caption_frame, 1);
                 row.separate();
             }
@@ -594,9 +610,7 @@ pub const ToolbarLayout = struct {
     pub fn compute(sel: Rect, bounds: Rect, scale: f32, show_props: bool, state: PropBarState, position: ?types.Point) ToolbarLayout {
         var b = ToolbarLayout{ .stroke = state.groups.stroke };
         const gap = px(6, scale);
-        const count: i32 = 14 + @as(i32, @intFromBool(Actions.visible(.action_long, state.pin_edit, state.show_ocr))) +
-            @as(i32, @intFromBool(Actions.visible(.action_rec, state.pin_edit, state.show_ocr))) +
-            2 * @as(i32, @intFromBool(Actions.visible(.action_ocr, state.pin_edit, state.show_ocr)));
+        const count: i32 = 16 + 2 * @as(i32, @intFromBool(state.show_ocr)) - 2 * @as(i32, @intFromBool(state.pin_edit));
         const split = count * px(30, scale) + 2 * (px(9, scale) + px(4, scale)) > bounds.width();
         var bs = @min(px(30, scale), 255);
         var tw: i32 = 0;
@@ -1033,6 +1047,13 @@ fn style_icon(s: *const draw.Surface, r: Rect, id: PropActionId, shape: ToolKind
                 draw.draw_line(s, l + side * 0.24, t + side * 0.60, l + side * 0.66, t + side * 0.60, width, ink, alpha);
             }
         },
+        .number_dec => {
+            draw.draw_line(s, cx - side * 0.25, cy, cx + side * 0.25, cy, width, ink, 255);
+        },
+        .number_inc => {
+            draw.draw_line(s, cx - side * 0.25, cy, cx + side * 0.25, cy, width, ink, 255);
+            draw.draw_line(s, cx, cy - side * 0.25, cx, cy + side * 0.25, width, ink, 255);
+        },
         else => {},
     }
 }
@@ -1101,6 +1122,7 @@ pub fn render_propbar(pixels: []u32, b: *const ToolbarLayout, state: PropBarStat
             .text_outline => state.text_style & annotation.TEXT_OUTLINE != 0,
             .caption_frame => state.caption_frame,
             .caption_tail => state.caption_frame and state.caption_tail,
+            .number_value => state.editing_number,
             .random_mosaic => state.random_mosaic,
             .color_sampler => state.sampling_color,
             else => false,
@@ -1127,6 +1149,11 @@ pub fn render_propbar(pixels: []u32, b: *const ToolbarLayout, state: PropBarStat
                     if (platform) |host| family_label(&s, host, label, h * 0.4, state.font_name(cfg), fg);
                 } else variant_preview(&s, box(r.left + px(0.23, h), r.top, r.width() - px(0.76, h), r.height()), state, state.variant(), fg);
                 draw.draw_polyline(&s, &.{ x - a, y - a * 0.5, x, y + a * 0.5, x + a, y - a * 0.5 }, @max(1, a * 0.48), fg, 255, false);
+            },
+            .number_value => {
+                var buf: [16]u8 = undefined;
+                const label = std.fmt.bufPrint(&buf, "#{d}", .{state.next_number}) catch "";
+                text_draw.render_native_text(&s, platform, @divTrunc(r.left + r.right, 2), @divTrunc(r.top + r.bottom, 2), 12 * scale, false, label, fg, 255, true);
             },
             else => style_icon(&s, r, id, state.tool, fg, pal.bg),
         }
@@ -1174,8 +1201,8 @@ pub fn render_tooltip(
     );
 }
 
-fn badge_text(buf: *[52]u8, sel_w: i32, sel_h: i32, range: []const u8, angle: ?i32) []const u8 {
-    const dims = std.fmt.bufPrint(buf, "{d} × {d} {s}", .{ sel_w, sel_h, range }) catch return "";
+fn badge_text(buf: *[52]u8, sel_w: i32, sel_h: i32, angle: ?i32) []const u8 {
+    const dims = std.fmt.bufPrint(buf, "{d} × {d}", .{ sel_w, sel_h }) catch return "";
     var length = dims.len;
     if (angle) |t| {
         const a = @abs(t);
@@ -1186,9 +1213,9 @@ fn badge_text(buf: *[52]u8, sel_w: i32, sel_h: i32, range: []const u8, angle: ?i
     return buf[0..length];
 }
 
-pub fn badge_width(platform: *const types.Platform, sel_w: i32, sel_h: i32, range: []const u8, angle: ?i32, scale: f32) i32 {
+pub fn badge_width(platform: *const types.Platform, sel_w: i32, sel_h: i32, angle: ?i32, scale: f32) i32 {
     var buf: [52]u8 = undefined;
-    const text = badge_text(&buf, sel_w, sel_h, range, angle);
+    const text = badge_text(&buf, sel_w, sel_h, angle);
     const font = types.Font{ .pixel_size = 12 * scale };
     const padding: i32 = @intFromFloat(@round(6 * scale));
     if (platform.text_measure) |measure| {
@@ -1199,14 +1226,14 @@ pub fn badge_width(platform: *const types.Platform, sel_w: i32, sel_h: i32, rang
 }
 
 // Render the badge in local coordinates before applying a tilted selection.
-pub fn render_size_badge(pixels_buf: []u32, box_w: i32, box_h: i32, sel_w: i32, sel_h: i32, range: []const u8, angle: ?i32, scale: f32, platform: ?*const types.Platform) void {
+pub fn render_size_badge(pixels_buf: []u32, box_w: i32, box_h: i32, sel_w: i32, sel_h: i32, angle: ?i32, scale: f32, platform: ?*const types.Platform) void {
     if (box_w <= 0 or box_h <= 0) return;
     @memset(pixels_buf[0..@intCast(box_w * box_h)], 0);
     const full = Rect{ .left = 0, .top = 0, .right = box_w, .bottom = box_h };
     const surf = draw.Surface{ .pixels = pixels_buf.ptr, .stride = box_w, .clip = full };
     draw.fill_rect_alpha(&surf, full, 0x101010, 225);
     var buf: [52]u8 = undefined;
-    const text = badge_text(&buf, sel_w, sel_h, range, angle);
+    const text = badge_text(&buf, sel_w, sel_h, angle);
     text_draw.render_native_text(&surf, platform, @divTrunc(box_w, 2), @divTrunc(box_h, 2), 12 * scale, false, text, 0xffffff, 255, true);
 }
 
@@ -1276,7 +1303,7 @@ pub const LongBar = extern struct {
         const pad = px(4, scale);
         const left = pad + px(240, scale);
         if (b.width == 0) {
-            b.width = left + side * (if (@import("features").ocr and ocr) @as(i32, controls.len) else @as(i32, controls.len - 2)) + pad;
+            b.width = left + side * (if (ocr) @as(i32, controls.len) else @as(i32, controls.len - 2)) + pad;
             b.height = side + pad * 2;
         }
         const status = box(pad, pad, left - pad, side);
@@ -1288,7 +1315,7 @@ pub const LongBar = extern struct {
         var next = left;
         for (controls) |button| {
             const glyph = button[1];
-            if ((glyph == .ocr or glyph == .ocr_copy) and (!@import("features").ocr or left + side * @as(i32, controls.len) + pad > b.width)) continue;
+            if ((glyph == .ocr or glyph == .ocr_copy) and left + side * @as(i32, controls.len) + pad > b.width) continue;
             const id = @backingInt(button[0]);
             const r = box(next, pad, side, side);
             next += side;

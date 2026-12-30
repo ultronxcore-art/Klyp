@@ -15,10 +15,6 @@ pub const ToolKind = enum(u8) {
     spot = 10,
     lens = 11,
     star = 12,
-
-    pub fn is_segment(self: ToolKind) bool {
-        return self == .line or self == .arrow;
-    }
 };
 
 // Fill mode for closed shapes (Rect, Ellipse, Star).
@@ -63,5 +59,4 @@ pub const GrabPart = enum(u8) {
     body = 0,
     start_point = 1,
     end_point = 2,
-    bend = 3,
 };

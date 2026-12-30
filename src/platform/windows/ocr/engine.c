@@ -126,11 +126,9 @@ static DWORD WINAPI open_thread(void *arg)
     return 0;
 }
 
-static const WCHAR *recognizer_file;
-
 static bool nets_open(const WCHAR *dir, const OrtSessionOptions *det, const OrtSessionOptions *rec)
 {
-    Opening r = {&G.rec, dir, recognizer_file, rec, G.rec.s != NULL};
+    Opening r = {&G.rec, dir, L"PP-OCRv6_rec_tiny.onnx", rec, G.rec.s != NULL};
     HANDLE th = r.good ? NULL : CreateThread(NULL, 0, open_thread, &r, 0, NULL);
     bool d = G.det.s || net_open(&G.det, dir, L"PP-OCRv6_det_tiny.onnx", det);
     if (th) {

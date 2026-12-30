@@ -30,7 +30,7 @@ typedef struct {
     bool dialog, border, panning, show_toolbar;
     UINT shortcuts;
     HRESULT result;
-    bool published, automated, exact_path, notify;
+    bool published;
     HFONT font;
     win_label_t text;
     HBRUSH stripe;
@@ -125,8 +125,6 @@ static POINT bar_position(int w, int h) {
     return (POINT){fit(x, work.left, work.right, w), fit(y, work.top, work.bottom, h)};
 }
 
-static bool stop_available;
-
 static void rec_layout(void) {
     if (g_rec.bar.live && !g_rec.show_toolbar) {
         ShowWindow(g_rec.popup, SW_HIDE);
@@ -143,15 +141,6 @@ static void rec_layout(void) {
     SetWindowPos(g_rec.bar_hwnd, HWND_TOPMOST, p.x, p.y, w, h, flags);
     InvalidateRect(g_rec.bar_hwnd, NULL, FALSE);
     if (resized) UpdateWindow(g_rec.bar_hwnd);
-}
-
-// A disabled or unregistered key must never leave a hidden recording without Stop.
-void win_record_stop_available(bool available) {
-    stop_available = available;
-    if (!available && g_rec.bar.live && !g_rec.show_toolbar && g_rec.bar.phase != SNIP_REC_FINALIZING) {
-        g_rec.show_toolbar = true;
-        rec_layout();
-    }
 }
 
 /* The ring is a window region. Tile a small diagonal stripe instead of
@@ -269,14 +258,14 @@ static int frame_edges(POINT p) {
 }
 
 /* Moving a selection changes no artwork. Keep all surfaces intact and
- * submit their origins together, including the interior drag target. */
+ * submit their origins together, including the optional Alt hit target. */
 static bool move_region(void) {
     RECT r = g_rec.region;
     UINT flags = SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER;
     HDWP batch = BeginDeferWindowPos(3);
     if (batch && g_rec.frame_style != SNIP_GUIDE_HIDDEN)
         batch = DeferWindowPos(batch, g_rec.guide_hwnd, NULL, r.left - g_rec.frame_t, r.top - g_rec.frame_t, 0, 0, flags);
-    if (batch && IsWindowVisible(g_rec.pan))
+    if (batch && g_rec.panning)
         batch = DeferWindowPos(batch, g_rec.pan, NULL, r.left, r.top, 0, 0, flags);
     if (batch && g_rec.bar.phase == SNIP_REC_COUNTDOWN) {
         POINT pos = countdown_position(px(92));
@@ -314,7 +303,7 @@ static void rec_select(RECT rect, bool dragging) {
         POINT p = countdown_position(side);
         SetWindowPos(g_rec.popup, HWND_TOPMOST, p.x, p.y, side, side, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
-    if (IsWindowVisible(g_rec.pan)) rec_pan_layout();
+    if (g_rec.panning) rec_pan_layout();
 }
 
 static void rec_drag(POINT p) {
@@ -330,12 +319,9 @@ static bool can_pan(void) {
     return g_rec.bar.phase != SNIP_REC_FINALIZING && !g_rec.dialog && !snip_core_is_capturing() && !win_long_active();
 }
 
-/* Drag by default before starting. During recording let input through
- * unless Alt is held. Keep an existing grab until release. */
-static bool wants_pan(bool alt) {
-    return (g_rec.bar.phase == SNIP_REC_IDLE) != alt;
-}
-
+/* A hollow guide must let clicks reach the recorded app. Cover the hole
+ * only while Alt is held, and keep the grab until the button is released.
+ * Non-activating windows cannot rely on the foreground app's key messages. */
 static void rec_pan_tick(void) {
     POINT pt;
     bool allowed = can_pan();
@@ -354,7 +340,7 @@ static void rec_pan_tick(void) {
         g_rec.edges = 0;
     }
     HWND pan = g_rec.pan;
-    bool show = allowed && wants_pan(GetAsyncKeyState(VK_MENU) < 0) && !g_rec.edges && !g_rec.drag.active;
+    bool show = allowed && GetAsyncKeyState(VK_MENU) < 0 && !g_rec.edges && !g_rec.drag.active;
     bool visible = IsWindowVisible(pan);
     if (!show) {
         if (visible) ShowWindow(pan, SW_HIDE);
@@ -393,7 +379,7 @@ static LRESULT CALLBACK rec_guide_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
             return TRUE;
         }
         case WM_LBUTTONDOWN:
-            if (pan ? can_pan() && wants_pan(GetKeyState(VK_MENU) < 0) : ready()) {
+            if (pan ? can_pan() && GetKeyState(VK_MENU) < 0 : ready()) {
                 g_rec.drag_point = message_point();
                 g_rec.drag_rect = g_rec.selection;
                 g_rec.panning = pan;
@@ -540,7 +526,7 @@ static bool create_record_temp(const WCHAR *folder, int n, DWORD access) {
     RecParams *p = &g_rec.params;
     if (n <= 0 || n > MAX_PATH - 39) return false;
     memcpy(p->path, folder, n * sizeof(WCHAR));
-    wsprintfW(p->path + n, L"sniplite-%08x-%08x.part.%S", GetCurrentProcessId(), GetTickCount(), snip_core_record_extension(&g_rec.bar));
+    wsprintfW(p->path + n, L"Klyp-%08x-%08x.part.%S", GetCurrentProcessId(), GetTickCount(), snip_core_record_extension(&g_rec.bar));
     DWORD share = access & DELETE ? FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE : 0;
     HANDLE file = CreateFileW(p->path, access, share, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
     if (file == INVALID_HANDLE_VALUE) return false;
@@ -577,14 +563,6 @@ static bool record_temp(void) {
     return len < MAX_PATH && create_record_temp(folder, (int)len, GENERIC_WRITE);
 }
 
-static void record_hdr_support(RECT area) {
-    HMONITOR screen = MonitorFromRect(&area, MONITOR_DEFAULTTONULL);
-    MONITORINFO info = {.cbSize = sizeof info};
-    bool single = screen && GetMonitorInfoW(screen, &info) && area.left >= info.rcMonitor.left &&
-                  area.right <= info.rcMonitor.right && area.top >= info.rcMonitor.top && area.bottom <= info.rcMonitor.bottom;
-    snip_core_record_set_hdr_support(&g_rec.bar, single && win_monitor_hdr(screen));
-}
-
 static bool record_prepare(bool countdown) {
     RecParams *p = &g_rec.params;
     const snip_record_bar_t *b = &g_rec.bar;
@@ -593,7 +571,6 @@ static bool record_prepare(bool countdown) {
     p->options = (RecOptions){b->fps, snip_core_record_bitrate(b)};
     p->audio = b->audio;
     p->click_fx = b->clicks;
-    p->hdr = p->format == REC_FORMAT_MP4 && b->hdr;
     p->cursor = &g_rec.cursor;
     p->mute = &g_rec.mute;
     g_rec.cursor = b->cursor;
@@ -618,9 +595,8 @@ static bool record_begin(bool counted) {
         popup_font(false);
         SetLayeredWindowAttributes(g_rec.popup, 0, 255, LWA_ALPHA);
     }
-    if (!g_rec.automated) snip_core_record_remember(b);
+    snip_core_record_remember(b);
     b->live = true;
-    if (!stop_available) g_rec.show_toolbar = true;
     win_record_shortcuts(true);
     rec_frame();
     rec_layout();
@@ -669,7 +645,6 @@ static bool record_publish(void) {
     WCHAR *path = g_rec.destination;
     int n = lstrlenW(path);
     if (!n) return false;
-    if (g_rec.exact_path) return MoveFileExW(g_rec.params.path, path, MOVEFILE_COPY_ALLOWED | MOVEFILE_WRITE_THROUGH) != 0;
     char suffix[5];
     for (unsigned i = 0; snip_core_file_suffix(i, suffix); ++i) {
         wsprintfW(path + n, L"%S.%S", suffix, snip_core_record_extension(&g_rec.bar));
@@ -686,7 +661,6 @@ static void record_notice(const WCHAR *path, bool quitting) {
     const RecOutput *out = &g_rec.output;
     int missing = out->requested_audio & ~out->active_audio;
     bool warn = out->interrupted || missing || out->lost_audio;
-    if (!g_rec.notify && !warn) return;
     char buf[256];
     WCHAR title[256];
     win_wide(snip_core_record_notice(buf, out->interrupted, out->active_audio, missing, out->lost_audio), title, 256);
@@ -700,7 +674,7 @@ static void record_notice(const WCHAR *path, bool quitting) {
 static void record_error(unsigned message, const WCHAR *path) {
     win_label_t text;
     const WCHAR *label = win_label(text, message);
-    MessageBoxW(NULL, path ? path : label, path ? label : L"sniplite",
+    MessageBoxW(NULL, path ? path : label, path ? label : L"Klyp",
                 MB_SETFOREGROUND | MB_TOPMOST | (path ? MB_ICONWARNING : MB_ICONERROR));
 }
 
@@ -743,9 +717,7 @@ int win_record_state(void) {
 }
 
 void win_record_command(bool stop) {
-    if (win_record_state() <= 0) return;
-    if (stop) g_rec.notify = snip_core_notices_enabled();
-    rec_action(stop ? SNIP_REC_STOP : SNIP_REC_PAUSE);
+    if (win_record_state() > 0) rec_action(stop ? SNIP_REC_STOP : SNIP_REC_PAUSE);
 }
 
 static void rec_pause(bool pause) {
@@ -769,7 +741,6 @@ void win_record_shutdown(void) {
 static void rec_action(int id) {
     snip_record_bar_t *b = &g_rec.bar;
     if (g_rec.dialog) return;
-    if (id == SNIP_REC_START && ready()) record_hdr_support(g_rec.region);
     int effect = snip_core_record_action(b, id, GetTickCount64());
     switch (effect) {
         case SNIP_FX_IGNORE: return;
@@ -787,7 +758,6 @@ static void rec_action(int id) {
         case SNIP_FX_START:
         case SNIP_FX_START_COUNTED:
             if (g_rec.edges) ReleaseCapture();
-            ShowWindow(g_rec.pan, SW_HIDE);
             if (effect != SNIP_FX_START_COUNTED && !SetTimer(g_rec.bar_hwnd, TIMER_RECORD,
                     effect == SNIP_FX_COUNTDOWN ? 1000 : 100, NULL)) {
                 win_rec_cleanup();
@@ -862,17 +832,6 @@ static LRESULT CALLBACK rec_bar_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             SetCursor(LoadCursorW(NULL, id ? IDC_ARROW : IDC_SIZEALL));
             return TRUE;
         }
-        case WM_DISPLAYCHANGE:
-        case WM_SETTINGCHANGE:
-            if (ready() && g_rec.bar_hwnd && !IsRectEmpty(&g_rec.region)) {
-                bool available = b->hdr_available;
-                record_hdr_support(g_rec.region);
-                if (available != b->hdr_available) {
-                    rec_layout();
-                    rec_tip();
-                }
-            }
-            return 0;
         case REC_WM_DONE:
             if (!g_rec.dialog && g_rec.worker && InterlockedCompareExchange(&g_rec.complete, 0, 0))
                 record_save(false);
@@ -889,8 +848,7 @@ static LRESULT CALLBACK rec_bar_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             if (msg == REC_WM_STARTED) {
                 if (!snip_core_record_started(b, (ULONGLONG)lp)) return 0;
                 if (g_rec.guide_hwnd) rec_frame();
-                b->hdr = HIWORD(wp) != 0;
-                snip_core_record_audio(b, LOWORD(wp), 0);
+                snip_core_record_audio(b, (int)wp, 0);
             } else if (!snip_core_record_audio(b, (int)lp, (int)wp)) return 0;
             rec_pointer(hwnd, SNIP_POINTER_MOVE, 0);
             rec_layout();
@@ -947,7 +905,12 @@ static LRESULT CALLBACK rec_bar_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-static void present_record(win_context_t *win, RECT area, float scale, bool as_gif, bool automated) {
+void win_record_start(void *ctx, int32_t display_index, snip_rect_t region, bool as_gif) {
+    win_context_t *win = ctx;
+    if (!win || g_rec.bar_hwnd || display_index < 0 || display_index >= win->captured_count) return;
+    win_display_slot_t *slot = &win->slots[display_index];
+    RECT area = {region.left, region.top, region.right, region.bottom};
+    OffsetRect(&area, slot->monitor_rect.left, slot->monitor_rect.top);
     if (area.right - area.left < 16 || area.bottom - area.top < 16) return;
     snip_settings_t prefs = snip_core_settings();
     MONITORINFO info = { .cbSize = sizeof(info) };
@@ -955,18 +918,10 @@ static void present_record(win_context_t *win, RECT area, float scale, bool as_g
     record_destination();
     g_rec.monitor = info.rcMonitor;
     g_rec.work = info.rcWork;
-    g_rec.params.scale = scale;
+    g_rec.params.scale = slot->scale_factor;
     g_rec.border = prefs.rec_border;
     g_rec.show_toolbar = prefs.rec_toolbar;
-    g_rec.notify = snip_core_notices_enabled();
     snip_core_record_init(&g_rec.bar, as_gif);
-    if (automated) {
-        g_rec.automated = true;
-        g_rec.bar.countdown = 0;
-        if (!as_gif && g_rec.bar.format == REC_FORMAT_GIF) g_rec.bar.fps = g_rec.bar.other_fps;
-        g_rec.bar.format = as_gif ? REC_FORMAT_GIF : REC_FORMAT_MP4;
-    }
-    record_hdr_support(area);
 
     static bool registered;
     if (!registered) {
@@ -1006,45 +961,12 @@ static void present_record(win_context_t *win, RECT area, float scale, bool as_g
      * never part of a guide, so keep those pixels transparent. */
     SetLayeredWindowAttributes(g_rec.guide_hwnd, 0, 255, LWA_COLORKEY | LWA_ALPHA);
     SetLayeredWindowAttributes(g_rec.popup, 0, 255, LWA_ALPHA);
-    // Leave the controls capturable only when explicitly requested.
-    if (!prefs.rec_include_toolbar) {
-        SetWindowDisplayAffinity(g_rec.bar_hwnd, WDA_EXCLUDEFROMCAPTURE);
-        SetWindowDisplayAffinity(g_rec.popup, WDA_EXCLUDEFROMCAPTURE);
-    }
+    /* Do not mark the recording controls WDA_EXCLUDEFROMCAPTURE: DXGI
+     * Desktop Duplication renders such windows as opaque black rectangles
+     * on Windows 10. The toolbar is either captured as shown or hidden for
+     * the whole recording by rec_toolbar. */
     if (g_rec.pan && SetLayeredWindowAttributes(g_rec.pan, 0, 1, LWA_ALPHA))
         SetTimer(g_rec.pan, TIMER_PAN, 16, NULL);
     win_record_shortcuts(true);
     rec_select(area, false);
-}
-
-void win_record_start(void *ctx, int32_t display_index, snip_rect_t region, bool as_gif) {
-    win_context_t *win = ctx;
-    if (!win || g_rec.bar_hwnd || display_index < 0 || display_index >= win->captured_count) return;
-    win_display_slot_t *slot = &win->slots[display_index];
-    RECT area = {region.left, region.top, region.right, region.bottom};
-    OffsetRect(&area, slot->monitor_rect.left, slot->monitor_rect.top);
-    present_record(win, area, slot->scale_factor, as_gif, false);
-}
-
-/* A command supplies desktop pixels, never a slot left over from a previous capture. */
-bool win_record_cli(win_context_t *win, const snip_rect_t *rect, bool gif, const WCHAR *path) {
-    if (g_rec.bar_hwnd) return false;
-    RECT area = {0};
-    if (rect) area = (RECT){rect->left, rect->top, rect->right, rect->bottom};
-    HMONITOR monitor = MonitorFromRect(&area, rect ? MONITOR_DEFAULTTONULL : MONITOR_DEFAULTTOPRIMARY);
-    MONITORINFO info = {.cbSize = sizeof(info)};
-    if (!monitor || !GetMonitorInfoW(monitor, &info)) return false;
-    if (!rect) area = info.rcMonitor;
-    RECT visible;
-    if (!IntersectRect(&visible, &area, &info.rcMonitor) || !EqualRect(&area, &visible)) return false;
-    if (*path && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) return false;
-    present_record(win, area, win_monitor_scale(monitor), gif, true);
-    if (!g_rec.bar_hwnd) return false;
-    if (*path) {
-        g_rec.exact_path = true;
-        lstrcpyW(g_rec.destination, path);
-        g_rec.folder_len = (int)(wcsrchr(path, L'\\') + 1 - path);
-    }
-    rec_action(SNIP_REC_START);
-    return g_rec.bar_hwnd != NULL && g_rec.bar.live;
 }

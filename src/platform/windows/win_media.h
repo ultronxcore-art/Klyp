@@ -21,7 +21,7 @@ typedef struct {
     HDC dc;
     HBITMAP bmp;
     uint32_t *px;
-    win_display_slot_t *hdr_out; /* optional single-frame scRGB view for the screenshot editor */
+    uint16_t **hdr_out; /* optional single-frame scRGB copy for the screenshot editor */
 } Img;
 
 #define SHOT_COLOR_SDR 0
@@ -31,11 +31,6 @@ typedef struct {
 
 #include <d3d11.h>
 #include <dxgi1_6.h>
-
-/* The pin owns a reference to d3d11.dll for the lifetime of the returned device. */
-ID3D11Device *win_pin_device(RECT *screens, int *count);
-bool win_retain_hdr(win_display_slot_t *slot, ID3D11DeviceContext *ctx, ID3D11Texture2D *stage,
-                    const D3D11_MAPPED_SUBRESOURCE *map, UINT white);
 
 /* A pointer update may arrive before a new duplication has a desktop image.
  * Only return a held frame on success. Pointer updates share one deadline. */
@@ -68,10 +63,8 @@ static inline HRESULT win_first_frame(IDXGIOutputDuplication *dup, UINT wait_ms,
     }
 }
 
-bool win_monitor_hdr(HMONITOR monitor);
 int shot_output_mode(IDXGIOutput *out, const WCHAR *device);
 /* Returns the display's SDR white level in units of 80 / 1000 nits, or zero on failure. */
-bool shot_open_hdr(IDXGIOutput1 *out, ID3D11Device *device, IDXGIOutputDuplication **dup);
 UINT shot_hdr_duplicate(IDXGIOutput1 *out, ID3D11Device *device, const WCHAR *name, IDXGIOutputDuplication **dup);
 typedef struct HdrWgc HdrWgc;
 HdrWgc *shot_wgc_open(HMONITOR mon, bool confirmed_hdr);
@@ -93,9 +86,9 @@ typedef struct {
     uint32_t bitrate;
 } RecOptions;
 #define REC_WM_RECOVERY (WM_APP + 23)
-#define REC_WM_STARTED (WM_APP + 20) /* active audio, actual HDR flag in HIWORD */
+#define REC_WM_STARTED (WM_APP + 20)
 #define REC_WM_AUDIO_LOST (WM_APP + 21) /* cumulative lost sources, remaining sources */
-/* NV12 and P010 need even dimensions. GIF covers every pixel of the selection. */
+/* NV12 video needs even dimensions. GIF covers every pixel of the selection. */
 static inline RECT rec_format_region(RECT selected, int format)
 {
     snip_size_t size = snip_core_record_dimensions(selected.right - selected.left, selected.bottom - selected.top,
@@ -117,7 +110,7 @@ typedef struct {
     int format;            /* REC_FORMAT_MP4 / WMV / GIF */
     RecOptions options;    /* resolved by the shared session */
     int audio;             /* REC_AUD_* (effective for MP4) */
-    bool click_fx, hdr;
+    bool click_fx;
     HANDLE begin;          /* countdown over, safe to open capture devices */
     volatile LONG *cursor; /* live toggle */
     volatile LONG *mute;   /* live toggle */

@@ -18,8 +18,6 @@
 #include <string.h>
 #include <wincodec.h>
 #include <uxtheme.h>
-#include "../recall.h"
-#include "../notice.h"
 
 /* Local COM GUID copies so we avoid static uuid/windowscodecs linkage bloat. */
 static const GUID kClsidWicFactory = {
@@ -123,7 +121,7 @@ bool win_clipboard_write_image(void *ctx, const uint32_t *px, int32_t w, int32_t
     bool ok = publish_image(ctx, clipboard_dib(px, w, h, stride), NULL, 0);
     if (!ok && snip_core_is_capturing()) {
         win_label_t text;
-        win_notice(win_label(text, WL_COPY_FAILED), NOTICE_IMAGE_ERROR_MS);
+        win_notice(win_label(text, WL_COPY_FAILED), 1400);
     }
     return ok;
 }
@@ -135,10 +133,11 @@ static POINT ocr_anchor;
 static bool notice_blocks_strip;
 static bool place_long_notice(POINT *at, RECT work, int w, int h, int gap);
 static HFONT notice_font, detail_font;
-static WCHAR notice_detail[NOTICE_UNITS];
+static WCHAR notice_detail[512];
 static RECT notice_title, notice_body;
 static UINT notice_trim;
 static DWORD notice_start, notice_stay;
+enum { NOTICE_IN = 112, NOTICE_OUT = 192, NOTICE_ALPHA = 235 };
 
 /* Animate the compositor's constant alpha. Keep the text rasterized once
  * and sleep through the hold, including an open-ended OCR progress notice. */
@@ -184,18 +183,18 @@ static LRESULT CALLBACK notice_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         HDC dc = BeginPaint(hwnd, &ps);
         RECT r;
         GetClientRect(hwnd, &r);
-        SetDCBrushColor(dc, RGB(NOTICE_BG, NOTICE_BG, NOTICE_BG));
+        SetDCBrushColor(dc, RGB(32,32,32));
         FillRect(dc, &r, GetStockObject(DC_BRUSH));
         SelectObject(dc, notice_font);
-        SetTextColor(dc, RGB(NOTICE_FG, NOTICE_FG, NOTICE_FG));
+        SetTextColor(dc, RGB(255,255,255));
         SetBkMode(dc, TRANSPARENT);
-        wchar_t text[NOTICE_UNITS];
+        wchar_t text[512];
         int n = GetWindowTextW(hwnd, text, ARRAYSIZE(text));
         UINT flags = DT_CENTER | DT_NOPREFIX | DT_SINGLELINE;
         DrawTextW(dc, text, n, &notice_title, flags | DT_END_ELLIPSIS);
         if (notice_detail[0]) {
             SelectObject(dc, detail_font);
-            SetTextColor(dc, RGB(NOTICE_MUTED, NOTICE_MUTED, NOTICE_MUTED));
+            SetTextColor(dc, RGB(176,176,176));
             DrawTextW(dc, notice_detail, -1, &notice_body, flags | notice_trim);
         }
         EndPaint(hwnd, &ps);
@@ -231,7 +230,7 @@ static HFONT notice_face(int height, int dpi, const WCHAR *text) {
                        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, win_text_face(text, lstrlenW(text)));
 }
 
-static void show_notice(POINT pt, const WCHAR *text, const WCHAR *detail, notice_style style) {
+static void show_notice(POINT pt, const WCHAR *text, const WCHAR *detail, bool corner, UINT duration_ms) {
     if (notice) DestroyWindow(notice);
     if (!text || !*text) return;
     MONITORINFO mi = {.cbSize = sizeof(mi)};
@@ -251,7 +250,8 @@ static void show_notice(POINT pt, const WCHAR *text, const WCHAR *detail, notice
     /* Keep recording toasts capturable: DXGI turns WDA-excluded windows
      * into opaque black rectangles on Windows 10. */
     int dpi = GetDpiForWindow(notice);
-    notice_font = notice_face(NOTICE_TITLE, dpi, text);
+    int pad = MulDiv(16, dpi, 96);
+    notice_font = notice_face(13, dpi, text);
     HDC dc = GetDC(notice);
     HGDIOBJ old = SelectObject(dc, notice_font);
     SIZE sz = {0}, body = {0};
@@ -259,27 +259,30 @@ static void show_notice(POINT pt, const WCHAR *text, const WCHAR *detail, notice
     if (detail && *detail) {
         lstrcpynW(notice_detail, detail, ARRAYSIZE(notice_detail));
         for (WCHAR *p = notice_detail; *p; ++p) if (*p < L' ') *p = L' ';
-        detail_font = notice_face(NOTICE_DETAIL, dpi, notice_detail);
+        detail_font = notice_face(11, dpi, notice_detail);
         SelectObject(dc, detail_font);
         GetTextExtentPoint32W(dc, notice_detail, lstrlenW(notice_detail), &body);
-        notice_trim = style.corner ? DT_PATH_ELLIPSIS : DT_END_ELLIPSIS;
+        notice_trim = corner ? DT_PATH_ELLIPSIS : DT_END_ELLIPSIS;
     }
     SelectObject(dc, old);
     ReleaseDC(notice, dc);
     RECT r = mi.rcWork;
-    notice_box box = notice_layout((snip_rect_t){r.left, r.top, r.right, r.bottom},
-        (snip_point_t){pt.x, pt.y}, dpi, (snip_size_t){sz.cx, sz.cy}, (snip_size_t){body.cx, body.cy}, style.corner);
-    int w = box.w, h = box.h, pad = box.pad;
+    int limit = MulDiv(360, dpi, 96);
+    int w = min(min(max(sz.cx, body.cx), limit) + 2 * pad, r.right - r.left);
+    int gap = body.cy ? MulDiv(3, dpi, 96) : 0;
+    int h = sz.cy + body.cy + gap + pad;
     notice_title = (RECT){pad / 2, pad / 2, w - pad / 2, h};
     notice_body = notice_title;
-    notice_body.top = box.body_top;
+    notice_body.top += sz.cy + gap;
+    int x = corner ? r.right - w - pad : pt.x - w / 2;
+    int y = corner ? r.bottom - h - pad : pt.y - h / 2;
     SetWindowRgn(notice, CreateRoundRectRgn(0, 0, w + 1, h + 1, pad, pad), FALSE);
-    POINT at = {box.x, box.y};
+    POINT at = { max(r.left, min(x, r.right-w)), max(r.top, min(y, r.bottom-h)) };
     notice_blocks_strip = win_long_active() && !place_long_notice(&at, r, w, h, pad / 2) &&
                           !win_exclude_from_capture(notice);
     SetWindowPos(notice, HWND_TOPMOST, at.x, at.y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     notice_start = GetTickCount();
-    notice_stay = style.ms;
+    notice_stay = duration_ms;
     if (!SetTimer(notice, 1, 16, NULL)) DestroyWindow(notice);
 }
 
@@ -289,15 +292,8 @@ bool win_notice_pending(void) {
     return notice && notice_stay;
 }
 
-#if SNIP_HAS_MCP
-void win_mcp_notice(const WCHAR *caller) {
-    win_label_t title;
-    show_notice(capture_anchor(), win_label(title, WL_MCP_REQUEST), caller, notice_mcp());
-}
-#endif
-
 void win_notice_at(POINT at, const WCHAR *text, UINT duration_ms) {
-    show_notice(at, text, NULL, (notice_style){false, duration_ms});
+    show_notice(at, text, NULL, false, duration_ms);
 }
 
 void win_notice(const WCHAR *text, UINT duration_ms) {
@@ -309,19 +305,12 @@ void win_ocr_notice(const WCHAR *text, UINT duration_ms) {
 }
 
 void win_notice_recorded(const WCHAR *title, const WCHAR *path, const RECT *work, bool audio_warning) {
-    show_notice((POINT){work->left, work->top}, title, path, notice_record(audio_warning));
+    show_notice((POINT){work->left, work->top}, title, path, true, audio_warning ? 6500 : 3000);
 }
 
 static void notice_saved(unsigned title, const WCHAR *path) {
-    if (title == WL_SAVED && !snip_core_notices_enabled()) return;
     win_label_t text;
-    show_notice(capture_anchor(), win_label(text, title), path, notice_save(path != NULL));
-}
-
-void win_command_notice(const WCHAR *path) {
-    win_label_t text;
-    show_notice(capture_anchor(), win_label(text, path ? WL_SAVED : WL_COPIED), path,
-                path ? notice_save(true) : notice_copy(true));
+    show_notice(capture_anchor(), win_label(text, title), path, true, path ? 2000 : 4000);
 }
 
 /* Take the short preview before ownership of the movable block
@@ -340,7 +329,7 @@ static bool publish_text(HWND hwnd, HGLOBAL mem, const WCHAR *buf, const POINT *
     if (at) {
         win_label_t title;
         show_notice(*at, win_label(title, ok ? WL_COPIED : WL_COPY_FAILED),
-                    ok ? preview : NULL, notice_copy(ok));
+                    ok ? preview : NULL, false, ok ? 1500 : 3000);
     }
     return ok;
 }
@@ -362,11 +351,11 @@ bool win_clipboard_write_text(void *ctx, const char *text_utf8, size_t len) {
     MultiByteToWideChar(CP_UTF8, 0, text_utf8, (int)len, buf, wlen);
     buf[wlen] = L'\0';
     return publish_text(win ? win->daemon_hwnd : GetActiveWindow(), mem, buf,
-                        win && win->ocr_delivering && snip_core_notices_enabled() ? &ocr_anchor : NULL);
+                        win && win->ocr_delivering ? &ocr_anchor : NULL);
 }
 
 /* Encode BGRA pixels to PNG or JPEG via lazily loaded Windows Imaging Component. */
-static bool save_via_wic(const wchar_t *wpath, BYTE *memory, DWORD *capacity,
+static bool save_via_wic(const wchar_t *wpath,
                          const GUID *container_fmt,
                          const uint32_t *px,
                          int32_t w,
@@ -382,8 +371,7 @@ static bool save_via_wic(const wchar_t *wpath, BYTE *memory, DWORD *capacity,
     if (SUCCEEDED(CoCreateInstance(&kClsidWicFactory, NULL, CLSCTX_INPROC_SERVER, &kIidWicFactory, (void **)&factory)) &&
         factory != NULL) {
         if (SUCCEEDED(IWICImagingFactory_CreateStream(factory, &stream)) &&
-            SUCCEEDED(wpath ? IWICStream_InitializeFromFilename(stream, wpath, GENERIC_WRITE) :
-                               IWICStream_InitializeFromMemory(stream, memory, *capacity)) &&
+            SUCCEEDED(IWICStream_InitializeFromFilename(stream, wpath, GENERIC_WRITE)) &&
             SUCCEEDED(IWICImagingFactory_CreateEncoder(factory, container_fmt, NULL, &encoder)) &&
             SUCCEEDED(IWICBitmapEncoder_Initialize(encoder, (IStream *)stream, WICBitmapEncoderNoCache)) &&
             SUCCEEDED(IWICBitmapEncoder_CreateNewFrame(encoder, &frame, NULL)) &&
@@ -409,13 +397,6 @@ static bool save_via_wic(const wchar_t *wpath, BYTE *memory, DWORD *capacity,
                 }
                 ok = SUCCEEDED(write) && SUCCEEDED(IWICBitmapFrameEncode_Commit(frame)) &&
                      SUCCEEDED(IWICBitmapEncoder_Commit(encoder));
-                if (ok && !wpath) {
-                    ULARGE_INTEGER position;
-                    LARGE_INTEGER zero = {0};
-                    ok = SUCCEEDED(IWICStream_Seek(stream, zero, STREAM_SEEK_CUR, &position)) &&
-                         position.QuadPart <= *capacity;
-                    if (ok) *capacity = position.LowPart;
-                }
             }
         }
     }
@@ -427,12 +408,6 @@ static bool save_via_wic(const wchar_t *wpath, BYTE *memory, DWORD *capacity,
     if (SUCCEEDED(hr_co)) CoUninitialize();
     return ok;
 }
-
-#if SNIP_HAS_OCR
-bool win_ocr_png(const uint32_t *pixels, int w, int h, BYTE *out, DWORD *capacity) {
-    return save_via_wic(NULL, out, capacity, &kFmtPng, pixels, w, h, w);
-}
-#endif
 
 static bool write_bytes(HANDLE file, const void *data, size_t size) {
     DWORD written;
@@ -553,7 +528,7 @@ static bool encode_file(const WCHAR *path, snip_image_format_t format, const uin
                         int w, int h, int stride) {
     if (!px || w <= 0 || h <= 0 || stride < w || (UINT)stride > (MAXDWORD - 54) / 4 / (UINT)h) return false;
     if (format == SNIP_FORMAT_BMP) return save_bmp_direct(path, px, w, h, stride);
-    return save_via_wic(path, NULL, NULL, format == SNIP_FORMAT_JPEG ? &kFmtJpeg : &kFmtPng, px, w, h, stride);
+    return save_via_wic(path, format == SNIP_FORMAT_JPEG ? &kFmtJpeg : &kFmtPng, px, w, h, stride);
 }
 
 static bool save_png(HANDLE file, const uint8_t *png, size_t size) {
@@ -628,7 +603,7 @@ static bool choose_image_path(wchar_t *path_buf, const char *default_name_utf8, 
     if (default_name_utf8 && *default_name_utf8) {
         if (!win_wide(default_name_utf8, name, MAX_PATH - 4)) return false;
     } else if (!win_capture_stem(name)) {
-        lstrcpyW(name, L"sniplite");
+        lstrcpyW(name, L"Klyp");
     }
     /* The shell can prefer a recent folder to lpstrInitialDir. Pass the full name. */
     int n = 0;
@@ -644,7 +619,6 @@ static bool choose_image_path(wchar_t *path_buf, const char *default_name_utf8, 
     OPENFILENAMEW ofn;
     memset(&ofn, 0, sizeof(ofn));
     ofn.lStructSize = sizeof(ofn);
-    ofn.hwndOwner = GetActiveWindow();
     ofn.lpstrFilter = hdr ? L"HDR PNG (*.png)\0*.png\0" :
         L"PNG (*.png)\0*.png\0JPEG (*.jpg)\0*.jpg;*.jpeg\0BMP (*.bmp)\0*.bmp\0";
     ofn.nFilterIndex = jpeg ? 2 : 1;
@@ -684,9 +658,14 @@ bool win_image_save_dialog(void *ctx,
 
 bool win_hdr_output(void *ctx, const uint8_t *png, size_t length, int32_t mode,
                     const uint32_t *bgra, int32_t width, int32_t height) {
+    static bool warned;
     win_label_t text;
     unsigned message;
-    if (mode == 4) {
+    if (mode == 3) {
+        if (warned) return true;
+        warned = true;
+        message = WL_NO_HDR_FRAME_WAS_AVAILABLE_THIS_IMAGE_WILL_BE_EXPORTED_IN_SDR;
+    } else if (mode == 4) {
         message = WL_COULD_NOT_ENCODE_THE_HDR_IMAGE;
     } else if (!png || !length) {
         return false;
@@ -715,7 +694,7 @@ bool win_hdr_output(void *ctx, const uint8_t *png, size_t length, int32_t mode,
         if (file) DeleteFileW(path);
         message = WL_COULD_NOT_SAVE_THE_HDR_IMAGE;
     }
-    MessageBoxW(GetActiveWindow(), win_label(text, message), L"sniplite",
+    MessageBoxW(GetActiveWindow(), win_label(text, message), L"Klyp",
                 MB_OK | MB_TOPMOST | (mode == 3 ? MB_ICONINFORMATION : MB_ICONERROR));
     return mode == 3;
 }
@@ -726,69 +705,14 @@ typedef struct {
     HBITMAP dib;
     uint32_t *pixels;
     int w, h;
-    uint16_t *hdr;
-    float white;
-    bool borrowed; /* The home pin owns both buffers while browsing its source page. */
 } pin_bitmap_t;
-
-/* A pin and its pending history write can share immutable linear pixels.
- * Rotations and edits always create another bitmap. */
-typedef struct {
-    LONG refs;
-    _Alignas(16) uint16_t pixels[];
-} pin_hdr_t;
-
-static uint16_t *pin_hdr_alloc(size_t count) {
-    if (count > (SIZE_MAX - sizeof(pin_hdr_t)) / 8) return NULL;
-    pin_hdr_t *frame = malloc(sizeof(*frame) + count * 8);
-    if (!frame) return NULL;
-    frame->refs = 1;
-    return frame->pixels;
-}
-
-static void pin_hdr_release(void *pixels) {
-    if (!pixels) return;
-    pin_hdr_t *frame = CONTAINING_RECORD(pixels, pin_hdr_t, pixels);
-    if (!InterlockedDecrement(&frame->refs)) free(frame);
-}
-
-static bool remember_pin_hdr(recall_info info, uint16_t *pixels) {
-    if (!pixels || !info.white || info.text_units) return false;
-    pin_hdr_t *frame = CONTAINING_RECORD(pixels, pin_hdr_t, pixels);
-    InterlockedIncrement(&frame->refs);
-    if (recall_source(info, pixels, pin_hdr_release, NULL)) return true;
-    pin_hdr_release(pixels);
-    return false;
-}
-
-static void drop_bitmap(pin_bitmap_t image) {
-    if (image.borrowed) return;
-    pin_hdr_release(image.hdr);
-    DeleteObject(image.dib);
-}
-
-typedef struct {
-    pin_bitmap_t image;
-    WCHAR *text;
-    RECT bounds, expanded;
-    float zoom, initial_fit, expanded_zoom;
-} pin_home_t;
 
 typedef struct {
     win_context_t *win;
     HWND hwnd;
     pin_bitmap_t image;
-    pin_home_t home;
-    float page_zoom;
-    recall_anchor page_anchor;
-    struct win_pin_layer *layer;
-    bool layer_checked;
-    RECT bounds, view, expanded;
-    WCHAR *original_text;
-    float expanded_zoom;
-    recall_id history_serial, source_serial;
-    bool published;
-    float zoom, start_zoom, initial_fit;
+    RECT bounds, view;
+    float zoom, start_zoom;
     int opacity, wheel[2], corner;
     bool topmost, dragging, coarse, saving, border, shadow;
     int radius, halo_radius, halo_alpha;
@@ -811,14 +735,15 @@ static const uint32_t *stitch_pixels;
 static snip_size_t stitch_size;
 enum { PIN_BADGE = 1, PIN_REFINE };
 enum { PIN_COPY = 1, PIN_SAVE, PIN_EDIT, PIN_OCR, PIN_RESET, PIN_TOP_ALL, PIN_TOP,
-       PIN_BORDER, PIN_SHADOW, PIN_CLOSE, PIN_CLOSE_ALL, PIN_PREFS, PIN_TEXT, PIN_TRANSFORM = 20 };
+       PIN_BORDER, PIN_SHADOW, PIN_CLOSE, PIN_CLOSE_ALL, PIN_PREFS, PIN_TRANSFORM = 20 };
 
 static win_pin_data_t *pin_data(HWND hwnd) {
     return (win_pin_data_t *)(intptr_t)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
 }
 
 static bool pin_bitmap(pin_bitmap_t *out, int w, int h) {
-    *out = (pin_bitmap_t){.w = w, .h = h};
+    out->w = w;
+    out->h = h;
     out->dib = win_bitmap(w, h, &out->pixels);
     return out->dib != NULL;
 }
@@ -857,7 +782,7 @@ static bool draw_pin_image(win_pin_data_t *p, HDC dst, RECT r, bool coarse) {
     return ok != FALSE;
 }
 
-static bool draw_pin(win_pin_data_t *p, HDC dst, RECT r, bool coarse, RECT *badge) {
+static bool draw_pin(win_pin_data_t *p, HDC dst, RECT r, bool coarse) {
     if (!draw_pin_image(p, dst, r, coarse)) return false;
     HBRUSH brush = GetStockObject(DC_BRUSH);
     if (p->border) {
@@ -865,7 +790,7 @@ static bool draw_pin(win_pin_data_t *p, HDC dst, RECT r, bool coarse, RECT *badg
         FrameRect(dst, &r, brush);
     }
     if (*p->badge) {
-        int pad = MulDiv(NOTICE_BADGE_PAD, GetDpiForWindow(p->hwnd), 96);
+        int pad = MulDiv(6, GetDpiForWindow(p->hwnd), 96);
         if (!p->badge_font)
             p->badge_font = CreateFontW(-2 * pad, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
                                         0, 0, ANTIALIASED_QUALITY, DEFAULT_PITCH, win_ui_face());
@@ -875,11 +800,10 @@ static bool draw_pin(win_pin_data_t *p, HDC dst, RECT r, bool coarse, RECT *badg
         RECT label = {max(0, r.left), max(0, r.top), 0, 0};
         label.right = min(r.right, label.left + sz.cx + pad * 2);
         label.bottom = min(r.bottom, label.top + sz.cy + pad);
-        if (badge) *badge = label;
-        SetDCBrushColor(dst, RGB(NOTICE_BG, NOTICE_BG, NOTICE_BG));
+        SetDCBrushColor(dst, RGB(32, 32, 32));
         FillRect(dst, &label, brush);
         SetBkMode(dst, TRANSPARENT);
-        SetTextColor(dst, RGB(NOTICE_FG, NOTICE_FG, NOTICE_FG));
+        SetTextColor(dst, RGB(255, 255, 255));
         DrawTextW(dst, p->badge, -1, &label, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         if (old) SelectObject(dst, old);
     }
@@ -970,15 +894,6 @@ fail:
     clear_shadow(p);
 }
 
-static void present_hdr_pin(win_pin_data_t *p, RECT view, RECT image, RECT badge) {
-    if (!p->layer_checked) {
-        p->layer_checked = true;
-        win_pin_layer_update(&p->layer, p->hwnd, p->image.hdr, p->image.w, p->image.h);
-    }
-    if (p->layer && !win_pin_layer_place(p->layer, view, image, badge, p->border))
-        win_pin_layer_close(&p->layer);
-}
-
 /* Commit geometry and pixels in one operation so a resize cannot leave an old outline. */
 static bool present_pin(win_pin_data_t *p, RECT bounds, bool coarse) {
     RECT view = pin_view(bounds);
@@ -998,8 +913,7 @@ static bool present_pin(win_pin_data_t *p, RECT bounds, bool coarse) {
     if (!dc) return false;
     SelectObject(dc, pin_stage.dib);
     IntersectClipRect(dc, 0, 0, size.cx, size.cy);
-    RECT badge = {0};
-    bool drawn = draw_pin(p, dc, image, coarse, &badge);
+    bool drawn = draw_pin(p, dc, image, coarse);
     POINT position = {view.left, view.top}, origin = {0};
     BLENDFUNCTION blend = {AC_SRC_OVER, 0, (BYTE)(p->opacity * 255 / 100), 0};
     BOOL ok = drawn && UpdateLayeredWindow(p->hwnd, NULL, &position, &size, dc, &origin, 0, &blend, ULW_ALPHA);
@@ -1007,8 +921,6 @@ static bool present_pin(win_pin_data_t *p, RECT bounds, bool coarse) {
     DeleteDC(dc);
     if (large && !timer) release_stage();
     if (ok) {
-        if (p->image.hdr) present_hdr_pin(p, view, image, badge);
-        else if (p->layer) win_pin_layer_close(&p->layer);
         pin_geometry(p, bounds, view);
         p->coarse = coarse;
     }
@@ -1048,21 +960,20 @@ static void move_pin(win_pin_data_t *p, int x, int y, bool final) {
             }
             if (!moves || !EndDeferWindowPos(moves)) return;
         } else if (!SetWindowPos(p->hwnd, NULL, view.left, view.top, 0, 0, flags)) return;
-        if (p->layer && !win_pin_layer_move(p->layer, view)) win_pin_layer_close(&p->layer);
         pin_geometry(p, bounds, view);
     }
 }
 
 static void pin_status(win_pin_data_t *p, const wchar_t *text) {
-    if (!snip_core_notices_enabled()) return;
     lstrcpynW(p->badge, text, ARRAYSIZE(p->badge));
-    SetTimer(p->hwnd, PIN_BADGE, NOTICE_BADGE_MS, NULL);
+    SetTimer(p->hwnd, PIN_BADGE, 900, NULL);
     present_pin(p, p->bounds, p->coarse);
 }
 
-static void zoom_pin(win_pin_data_t *p, float z, POINT anchor, int steps) {
-    bool wheel = steps && !p->dragging;
-    z = snip_core_pin_zoom(z, steps, max(p->image.w, p->image.h), p->initial_fit);
+static void zoom_pin(win_pin_data_t *p, float z, POINT anchor, bool wheel) {
+    z = min(z, 16.0f);
+    if (z < 0.05f) z = 0.05f;
+    z = min(z, 16000.0f / max(p->image.w, p->image.h));
     /* Project from the first wheel tick. Feeding rounded pixels back into
      * MulDiv makes an equal number of ticks in reverse drift by several pixels. */
     RECT old = wheel && !IsRectEmpty(&p->wheel_base) && anchor.x == p->wheel_anchor.x &&
@@ -1071,12 +982,11 @@ static void zoom_pin(win_pin_data_t *p, float z, POINT anchor, int steps) {
     int x = anchor.x - MulDiv(anchor.x - old.left, w, old.right - old.left);
     int y = anchor.y - MulDiv(anchor.y - old.top, h, old.bottom - old.top);
     wsprintfW(p->badge, L"%d%%", (int)(z * 100 + 0.5f));
-    SetTimer(p->hwnd, PIN_BADGE, NOTICE_BADGE_MS, NULL);
+    SetTimer(p->hwnd, PIN_BADGE, 900, NULL);
     RECT bounds = {x, y, x + w, y + h};
     if (z == 1 || p->dragging) keep_pin_visible(&bounds);
     if (!present_pin(p, bounds, w < p->image.w)) return;
-    p->expanded_zoom = 0;
-    p->page_zoom = p->zoom = z;
+    p->zoom = z;
     if (wheel && x == bounds.left && y == bounds.top) {
         p->wheel_anchor = anchor;
         p->wheel_base = old;
@@ -1096,39 +1006,6 @@ void win_pin_set_top(win_context_t *win, bool top) {
     }
 }
 
-/* Explorer can raise a taskbar after the fullscreen overlay closes.
- * Only restore a visible pin if the taskbar actually covers it. */
-static void restore_above_taskbar(win_context_t *win, HWND bar) {
-    RECT r;
-    if (!bar || !IsWindowVisible(bar) || !GetWindowRect(bar, &r)) return;
-    for (int i = win->pin_count - 1; i >= 0; --i) {
-        HWND hwnd = win->pin_windows[i];
-        win_pin_data_t *p = pin_data(hwnd);
-        RECT hit;
-        if (!p || !p->topmost || p->dragging || !IsWindowVisible(hwnd) ||
-            !IntersectRect(&hit, &r, &p->bounds)) continue;
-        POINT pt = {(hit.left + hit.right) / 2, (hit.top + hit.bottom) / 2};
-        if (GetAncestor(WindowFromPoint(pt), GA_ROOT) == bar)
-            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    }
-}
-
-void win_pin_restore_order(win_context_t *win) {
-    if (win->pins_hidden || win->display_count || !win->pin_count) return;
-    restore_above_taskbar(win, FindWindowW(L"Shell_TrayWnd", NULL));
-    HWND bar = NULL;
-    while ((bar = FindWindowExW(NULL, bar, L"Shell_SecondaryTrayWnd", NULL)) != NULL)
-        restore_above_taskbar(win, bar);
-}
-
-static void drop_pin_home(win_pin_data_t *p) {
-    if (p->home.image.dib) drop_bitmap(p->home.image);
-    free(p->home.text);
-    p->home = (pin_home_t){0};
-    p->page_zoom = 0;
-    p->page_anchor = (recall_anchor){0};
-}
-
 /* Replace only after the new surface has been accepted by Windows. */
 static bool replace_pin(win_pin_data_t *p, pin_bitmap_t image) {
     pin_bitmap_t old = p->image;
@@ -1140,19 +1017,13 @@ static bool replace_pin(win_pin_data_t *p, pin_bitmap_t image) {
         keep_pin_visible(&bounds);
     }
     p->image = image;
-    bool checked = p->layer_checked;
-    p->layer_checked = false;
     p->badge[0] = 0;
     if (!present_pin(p, bounds, false)) {
         p->image = old;
-        p->layer_checked = checked;
-        drop_bitmap(image);
+        DeleteObject(image.dib);
         return false;
     }
-    drop_bitmap(old);
-    p->expanded_zoom = 0;
-    drop_pin_home(p);
-    p->history_serial = p->source_serial = 0;
+    DeleteObject(old.dib);
     return true;
 }
 
@@ -1164,18 +1035,6 @@ static void transform_pin(win_pin_data_t *p, unsigned op) {
     if (!snip_core_pin_transform(next.pixels, p->image.pixels, w, h, op)) {
         DeleteObject(next.dib);
         return;
-    }
-    if (p->image.hdr) {
-        next.hdr = pin_hdr_alloc((size_t)w * h);
-        if (!next.hdr) { drop_bitmap(next); return; }
-        next.white = p->image.white;
-        for (int y = 0; y < h; ++y) {
-            for (int x = 0; x < w; ++x) {
-                int dx = turn ? (op == SNIP_PIN_CW ? h-1-y : y) : (op == SNIP_PIN_FLIP_X ? w-1-x : x);
-                int dy = turn ? (op == SNIP_PIN_CW ? x : w-1-x) : (op == SNIP_PIN_FLIP_Y ? h-1-y : y);
-                memcpy(next.hdr + ((size_t)dy * next.w + dx) * 4, p->image.hdr + ((size_t)y * w + x) * 4, 8);
-            }
-        }
     }
     replace_pin(p, next);
 }
@@ -1222,9 +1081,8 @@ bool win_pin_capture_begin(void *ctx, snip_display_list_t *list) {
     if (!p) {
         list->pin_pixels = stitch_pixels;
         list->pin_size = stitch_size;
-    } else if (p->image.hdr || box.right - box.left != p->image.w || box.bottom - box.top != p->image.h) {
+    } else if (box.right - box.left != p->image.w || box.bottom - box.top != p->image.h) {
         list->pin_pixels = p->image.pixels;
-        list->pin_hdr = p->image.hdr;
         list->pin_size = (snip_size_t){p->image.w, p->image.h};
     }
     float scale = p ? GetDpiForWindow(editing_pin) / 96.0f : stitch_scale;
@@ -1236,7 +1094,7 @@ bool win_pin_capture_begin(void *ctx, snip_display_list_t *list) {
     list->displays[0] = (snip_display_t){
         .bounds = {info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right, info.rcMonitor.bottom},
         .scale_factor = scale, .pixel_width = w, .pixel_height = h, .stride_pixels = w,
-        .pixels_bgra = canvas.pixels, .native_texture = canvas.pixels, .hdr_white = p ? p->image.white : 0
+        .pixels_bgra = canvas.pixels, .native_texture = canvas.pixels
     };
     list->count = win->display_count = 1;
     if (win_overlay_open(win)) return true;
@@ -1272,19 +1130,17 @@ void win_pin_edit_end(void) {
     }
 }
 
-static bool edit_pin(win_pin_data_t *p) {
-    if (editing_pin || p->saving || p->dragging || snip_core_is_capturing() || win_long_active()) return false;
+static void edit_pin(win_pin_data_t *p) {
+    if (editing_pin || p->saving || p->dragging || snip_core_is_capturing() || win_long_active()) return;
     MONITORINFO info = { .cbSize = sizeof(info) };
-    if (!GetMonitorInfoW(MonitorFromWindow(p->hwnd, MONITOR_DEFAULTTONEAREST), &info)) return false;
+    if (!GetMonitorInfoW(MonitorFromWindow(p->hwnd, MONITOR_DEFAULTTONEAREST), &info)) return;
     RECT r = p->bounds;
     OffsetRect(&r, -info.rcMonitor.left, -info.rcMonitor.top);
     editing_frame = snip_core_pin_frame((snip_rect_t){r.left, r.top, r.right, r.bottom},
         info.rcMonitor.right - info.rcMonitor.left, info.rcMonitor.bottom - info.rcMonitor.top);
     editing_pin = p->hwnd;
-    bool ok = snip_core_pin_edit(editing_frame);
-    if (ok) ShowWindow(p->hwnd, SW_HIDE);
+    if (snip_core_pin_edit(editing_frame)) ShowWindow(p->hwnd, SW_HIDE);
     else win_pin_edit_end();
-    return ok;
 }
 
 static void drop_pin_font(win_pin_data_t *p) {
@@ -1294,10 +1150,7 @@ static void drop_pin_font(win_pin_data_t *p) {
 
 static void free_pin(win_pin_data_t *p) {
     drop_pin_font(p);
-    drop_pin_home(p);
-    free(p->original_text);
-    win_pin_layer_close(&p->layer);
-    drop_bitmap(p->image);
+    DeleteObject(p->image.dib);
     free(p);
 }
 
@@ -1309,46 +1162,31 @@ void win_pin_close_all(win_context_t *win) {
     }
 }
 
-static bool pin_command(win_pin_data_t *p, int cmd) {
+static void pin_command(win_pin_data_t *p, int cmd) {
     win_label_t text;
     win_context_t *win = p->win;
     switch (cmd) {
-        case PIN_TEXT: {
-            if (!p->original_text) return false;
-            size_t bytes = (wcslen(p->original_text) + 1) * sizeof(WCHAR);
-            HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, bytes);
-            WCHAR *buf = mem ? GlobalLock(mem) : NULL;
-            if (buf) memcpy(buf, p->original_text, bytes);
-            bool ok = publish_text(win->daemon_hwnd, mem, buf, NULL);
+        case PIN_COPY: {
+            bool ok = win_clipboard_write_image(win, p->image.pixels, p->image.w, p->image.h, p->image.w);
             pin_status(p, win_label(text, ok ? WL_COPIED : WL_COPY_FAILED));
-            return ok;
+            break;
         }
-        case PIN_COPY:
         case PIN_SAVE: {
             /* A nested dialog may close the pin while still reading its image. */
-            if (p->saving) return false;
+            if (p->saving) break;
             p->saving = true;
-            bool copy = cmd == PIN_COPY;
-            pin_bitmap_t img = p->image;
-            bool ok;
-            if (img.hdr && snip_core_settings().hdr_output)
-                ok = snip_core_hdr_pin_output(img.hdr, img.pixels, img.w, img.h, copy);
-            else if (copy) ok = win_clipboard_write_image(win, img.pixels, img.w, img.h, img.w);
-            else ok = win_image_save_dialog(NULL, "", img.pixels, img.w, img.h, img.w);
+            bool ok = win_image_save_dialog(NULL, "", p->image.pixels, p->image.w, p->image.h, p->image.w);
             p->saving = false;
             if (!p->hwnd) free_pin(p);
-            else if (copy) pin_status(p, win_label(text, ok ? WL_COPIED : WL_COPY_FAILED));
             else if (ok) pin_status(p, win_label(text, WL_SAVED));
-            return ok;
+            break;
         }
-        case PIN_EDIT: return edit_pin(p);
-#if SNIP_HAS_OCR
+        case PIN_EDIT: edit_pin(p); break;
         case PIN_OCR:
-            if (snip_core_pin_ocr(p->image.pixels, p->image.w, p->image.h)) return true;
-            pin_status(p, win_label(text, WL_OCR_UNAVAILABLE));
-            return false;
-#endif
-        case PIN_RESET: zoom_pin(p, 1, (POINT){p->bounds.left, p->bounds.top}, 0); break;
+            if (!snip_core_pin_ocr(p->image.pixels, p->image.w, p->image.h))
+                pin_status(p, win_label(text, WL_OCR_UNAVAILABLE));
+            break;
+        case PIN_RESET: zoom_pin(p, 1, (POINT){p->bounds.left, p->bounds.top}, false); break;
         case PIN_TOP_ALL:
             snip_core_pin_default(!snip_core_settings().pin_top);
             win_apply_preferences();
@@ -1362,14 +1200,13 @@ static bool pin_command(win_pin_data_t *p, int cmd) {
             if (!present_pin(p, p->bounds, p->coarse)) *flag = !*flag;
             break;
         }
-        case PIN_CLOSE: return DestroyWindow(p->hwnd) != 0;
+        case PIN_CLOSE: DestroyWindow(p->hwnd); break;
         case PIN_CLOSE_ALL: win_pin_close_all(win); break;
         case PIN_PREFS: snip_core_on_action(SNIP_ACTION_OPEN_SETTINGS); break;
         default:
             if (cmd > PIN_TRANSFORM && cmd <= PIN_TRANSFORM + SNIP_PIN_FLIP_Y) transform_pin(p, cmd - PIN_TRANSFORM);
             break;
     }
-    return true;
 }
 
 bool win_pin_hotkey(win_context_t *win, snip_hotkey_t key) {
@@ -1406,12 +1243,9 @@ static void pin_menu(win_pin_data_t *p, POINT point) {
     UINT edit = MF_STRING | (p->saving || snip_core_is_capturing() || win_long_active() ? MF_GRAYED : 0);
     snip_settings_t prefs = snip_core_settings();
     append_pin_key(menu, MF_STRING, PIN_COPY, WL_COPY);
-    if (p->original_text) win_append_menu(menu, MF_STRING, PIN_TEXT, WL_COPY_ORIGINAL_TEXT);
     append_pin_key(menu, MF_STRING | (p->saving ? MF_GRAYED : 0), PIN_SAVE, WL_SAVE_AS);
     win_append_menu(menu, edit, PIN_EDIT, WL_EDIT_SPACE);
-#if SNIP_HAS_OCR
     if (prefs.ocr_enabled) win_append_menu(menu, MF_STRING, PIN_OCR, WL_RECOGNIZE_AND_COPY);
-#endif
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     HMENU transforms = CreatePopupMenu();
     if (transforms) {
@@ -1449,108 +1283,6 @@ static int pin_corner(win_pin_data_t *p, POINT pt) {
     return x && y ? x | y : 0;
 }
 
-static bool toggle_thumbnail(win_pin_data_t *p) {
-    RECT r = p->bounds;
-    float z = p->expanded_zoom;
-    if (z) {
-        r = p->expanded;
-        keep_pin_visible(&r);
-        if (!present_pin(p, r, false)) return false;
-        p->zoom = z;
-        p->expanded_zoom = 0;
-    } else {
-        int w = r.right - r.left, h = r.bottom - r.top;
-        int edge = min(max(w,h) / 2, MulDiv(144, GetDpiForWindow(p->hwnd), 96));
-        if (edge < 8) return false;
-        float ratio = (float)edge / max(w,h);
-        int tw = max(8, (int)(w * ratio + .5f)), th = max(8, (int)(h * ratio + .5f));
-        int x = r.left + (w - tw) / 2, y = r.top + (h - th) / 2;
-        RECT thumb = { x, y, x + tw, y + th };
-        keep_pin_visible(&thumb);
-        if (!present_pin(p, thumb, false)) return false;
-        p->expanded = r;
-        p->expanded_zoom = p->zoom;
-        p->zoom *= ratio;
-    }
-    p->page_zoom = p->zoom;
-    SetRectEmpty(&p->wheel_base);
-    return true;
-}
-
-static bool browse_history(win_pin_data_t *p, int direction);
-
-/* Only transfer the old bitmap after the new page is on screen. */
-static bool display_page(win_pin_data_t *p, pin_bitmap_t image, WCHAR *text, RECT bounds, recall_id serial) {
-    pin_home_t old = {p->image, p->original_text, p->bounds, p->expanded, p->zoom, p->initial_fit, p->expanded_zoom};
-    bool checked = p->layer_checked;
-    p->image = image;
-    p->layer_checked = false;
-    if (!present_pin(p, bounds, false)) {
-        p->image = old.image;
-        p->layer_checked = checked;
-        return false;
-    }
-    if (!p->history_serial && serial) p->home = old;
-    else {
-        drop_bitmap(old.image);
-        free(old.text);
-    }
-    p->original_text = text;
-    p->history_serial = serial;
-    p->expanded_zoom = 0;
-    p->wheel_base = (RECT){0};
-    return true;
-}
-
-static void return_to_pin(win_pin_data_t *p) {
-    pin_home_t home = p->home;
-    if (p->saving || p->dragging) return;
-    p->badge[0] = 0;
-    if (!display_page(p, home.image, home.text, home.bounds, 0)) return;
-    KillTimer(p->hwnd, PIN_BADGE);
-    p->zoom = home.zoom;
-    p->initial_fit = home.initial_fit;
-    p->expanded = home.expanded;
-    p->expanded_zoom = home.expanded_zoom;
-    p->home = (pin_home_t){0};
-    p->page_zoom = 0;
-    p->page_anchor = (recall_anchor){0};
-}
-
-static bool pin_keys_enabled;
-static HWND pin_keys_window;
-
-static HWND hovered_pin(win_context_t *win) {
-    if (!win->pin_count || win->pins_hidden || !snip_core_history_mode()) return NULL;
-    POINT pt;
-    if (!GetCursorPos(&pt)) return NULL;
-    HWND window = WindowFromPoint(pt);
-    for (int i = 0; i < win->pin_count; ++i)
-        if (win->pin_windows[i] == window) return window;
-    return NULL;
-}
-
-/* Reserve Alt+arrows only for the pin directly under the pointer. */
-static void track_pin_keys(HWND hwnd) {
-    if (pin_keys_window == hwnd) return;
-    if (pin_keys_window) {
-        UnregisterHotKey(pin_keys_window, VK_UP);
-        UnregisterHotKey(pin_keys_window, VK_DOWN);
-        pin_keys_window = NULL;
-    }
-    if (!hwnd) return;
-    TRACKMOUSEEVENT track = {sizeof(track), TME_LEAVE, hwnd, 0};
-    if (!TrackMouseEvent(&track)) return;
-    pin_keys_window = hwnd;
-    RegisterHotKey(hwnd, VK_UP, MOD_ALT | MOD_NOREPEAT, VK_UP);
-    RegisterHotKey(hwnd, VK_DOWN, MOD_ALT | MOD_NOREPEAT, VK_DOWN);
-}
-
-void win_pin_keys(win_context_t *win, bool enabled) {
-    pin_keys_enabled = enabled;
-    track_pin_keys(enabled ? hovered_pin(win) : NULL);
-}
-
 static LRESULT CALLBACK pin_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     win_pin_data_t *p = pin_data(hwnd);
     if (!p) return DefWindowProcW(hwnd, msg, wp, lp);
@@ -1560,7 +1292,7 @@ static LRESULT CALLBACK pin_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
         case WM_PRINTCLIENT: {
             RECT r = p->bounds;
             OffsetRect(&r, -p->view.left, -p->view.top);
-            draw_pin(p, (HDC)wp, r, p->coarse, NULL);
+            draw_pin(p, (HDC)wp, r, p->coarse);
             return 0;
         }
         case WM_ACTIVATE: PostMessageW(hwnd, WM_APP + 1, 0, 0); break;
@@ -1568,7 +1300,6 @@ static LRESULT CALLBACK pin_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             if (IsWindowVisible(hwnd)) present_pin(p, p->bounds, p->coarse);
             return 0;
         case WM_SHOWWINDOW:
-            if (!wp && pin_keys_window == hwnd) track_pin_keys(NULL);
             for (int i = 0; i < 4; ++i)
                 if (p->halo[i] && (p->edges & (1u << i)))
                     ShowWindow(p->halo[i], wp ? SW_SHOWNOACTIVATE : SW_HIDE);
@@ -1587,7 +1318,6 @@ static LRESULT CALLBACK pin_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             return 0;
         }
         case WM_DISPLAYCHANGE: {
-            p->layer_checked = false;
             RECT r = p->bounds;
             keep_pin_visible(&r);
             present_pin(p, r, false);
@@ -1612,18 +1342,8 @@ static LRESULT CALLBACK pin_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             p->anchor.y = p->corner & PIN_UP ? p->bounds.bottom : p->bounds.top;
             return 0;
         }
-        case WM_MOUSELEAVE:
-            if (pin_keys_window == hwnd) track_pin_keys(NULL);
-            return 0;
-        case WM_HOTKEY:
-            if (pin_keys_window != hwnd || (wp != VK_UP && wp != VK_DOWN)) return 0;
-            if (hovered_pin(p->win) != hwnd) track_pin_keys(NULL);
-            else if (!snip_core_is_capturing() && !win_long_active()) browse_history(p, wp == VK_UP ? -1 : 1);
-            return 0;
         case WM_MOUSEMOVE:
         case WM_LBUTTONUP:
-            if (pin_keys_enabled && pin_keys_window != hwnd && !p->dragging && hovered_pin(p->win) == hwnd)
-                track_pin_keys(hwnd);
             if (p->dragging) {
                 POINT at = {(short)LOWORD(lp), (short)HIWORD(lp)};
                 ClientToScreen(hwnd, &at);
@@ -1633,16 +1353,13 @@ static LRESULT CALLBACK pin_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
                     if (p->corner & PIN_LEFT) dx = -dx;
                     if (p->corner & PIN_UP) dy = -dy;
                     float z = p->start_zoom + (dx * w + dy * h) / (w * w + h * h);
-                    if (z != p->zoom) zoom_pin(p, z, p->anchor, 0);
+                    if (z != p->zoom) zoom_pin(p, z, p->anchor, false);
                 } else move_pin(p, p->anchor.x + dx, p->anchor.y + dy, msg == WM_LBUTTONUP);
                 if (msg == WM_LBUTTONUP) ReleaseCapture();
             }
             return 0;
         case WM_CAPTURECHANGED: p->dragging = false; return 0;
-        case WM_LBUTTONDBLCLK:
-            if (wp & MK_SHIFT) toggle_thumbnail(p);
-            else DestroyWindow(hwnd);
-            return 0;
+        case WM_LBUTTONDBLCLK: DestroyWindow(hwnd); return 0;
         case WM_MOUSEWHEEL: {
             int opacity = (LOWORD(wp) & MK_CONTROL) != 0;
             int delta = p->wheel[opacity] + GET_WHEEL_DELTA_WPARAM(wp);
@@ -1657,7 +1374,8 @@ static LRESULT CALLBACK pin_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
                 pin_status(p, text);
             } else {
                 POINT pt = {(short)LOWORD(lp), (short)HIWORD(lp)};
-                zoom_pin(p, p->zoom, pt, steps);
+                float z = snip_core_pin_zoom(p->zoom, steps, max(p->image.w, p->image.h));
+                zoom_pin(p, z, pt, !p->dragging);
             }
             return 0;
         }
@@ -1671,21 +1389,9 @@ static LRESULT CALLBACK pin_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
         case WM_KEYDOWN: {
             uint32_t mods = win_modifiers();
             unsigned cmd = snip_core_pin_key((uint32_t)wp, mods);
-            int dir = snip_core_history_direction((uint32_t)wp, mods);
-            if (wp == VK_ESCAPE) {
-                if (lp & (1u << 30)) return 0;
-                if (p->home.image.dib) return_to_pin(p);
-                else DestroyWindow(hwnd);
-            }
+            if (wp == VK_ESCAPE) DestroyWindow(hwnd);
             else if (wp == VK_SPACE && (!mods || mods == SNIP_MOD_SHIFT) && !(lp & (1u << 30))) edit_pin(p);
-            else if (dir) {
-                HWND target = hovered_pin(p->win);
-                browse_history(target ? pin_data(target) : p, dir);
-            }
-            else if (!mods && wp >= VK_LEFT && wp <= VK_DOWN && !p->dragging) {
-                move_pin(p, p->bounds.left + (wp == VK_RIGHT) - (wp == VK_LEFT),
-                         p->bounds.top + (wp == VK_DOWN) - (wp == VK_UP), true);
-            } else if (cmd) pin_command(p, cmd);
+            else if (cmd) pin_command(p, cmd);
             else if (msg == WM_SYSKEYDOWN) break;
             return 0;
         }
@@ -1702,7 +1408,6 @@ static LRESULT CALLBACK pin_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             }
             return 0;
         case WM_NCDESTROY: {
-            if (pin_keys_window == hwnd) track_pin_keys(NULL);
             win_context_t *win = p->win;
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
             for (int i = win->pin_count - 1; i >= 0; --i) {
@@ -1712,7 +1417,6 @@ static LRESULT CALLBACK pin_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
                 }
             }
             if (!win->pin_count) {
-                win_watch_pin_order();
                 free(win->pin_windows);
                 win->pin_windows = NULL;
                 win->pin_capacity = 0;
@@ -1730,18 +1434,6 @@ static LRESULT CALLBACK pin_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
                 editing_pin = NULL;
                 snip_core_cancel_capture();
             }
-            bool home = p->home.image.dib != NULL;
-            if (p->published && (home || !p->history_serial) && snip_core_history_mode()) {
-                RECT b = home ? p->home.bounds : p->bounds;
-                pin_bitmap_t image = home ? p->home.image : p->image;
-                WCHAR *text = home ? p->home.text : p->original_text;
-                recall_info info = {image.w, image.h, b.left, b.top, b.right-b.left, b.bottom-b.top,
-                                    text ? (uint32_t)wcslen(text) : 0, image.white};
-                if (!remember_pin_hdr(info, image.hdr)) {
-                    info.white = 0;
-                    recall_push(info, image.pixels, text);
-                }
-            }
             p->hwnd = NULL;
             if (!p->saving) free_pin(p);
             break;
@@ -1751,7 +1443,7 @@ static LRESULT CALLBACK pin_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
 }
 
 /* Takes ownership of the bitmap, including on window creation failure. */
-static bool present_new_pin(win_context_t *win, int x, int y, pin_bitmap_t image, bool at_cursor, WCHAR *original_text) {
+static bool present_new_pin(win_context_t *win, int x, int y, pin_bitmap_t image, bool at_cursor) {
     static ATOM cls;
     if (!cls) {
         WNDCLASSEXW wc = { .cbSize = sizeof(wc), .style = CS_DBLCLKS, .lpfnWndProc = pin_wnd_proc,
@@ -1761,13 +1453,11 @@ static bool present_new_pin(win_context_t *win, int x, int y, pin_bitmap_t image
     }
     win_pin_data_t *p = calloc(1, sizeof(*p));
     if (!p || !cls) {
-        free(original_text);
-        drop_bitmap(image);
+        DeleteObject(image.dib);
         free(p);
         return false;
     }
     p->win = win;
-    p->original_text = original_text;
     p->image = image;
     p->zoom = 1;
     p->opacity = 100;
@@ -1793,9 +1483,8 @@ static bool present_new_pin(win_context_t *win, int x, int y, pin_bitmap_t image
             y = max(work.top, min(work.bottom - h, pt.y - h / 2));
         }
     }
-    p->initial_fit = p->zoom;
     HWND hwnd = CreateWindowExW((p->topmost ? WS_EX_TOPMOST : 0) | WS_EX_TOOLWINDOW | WS_EX_LAYERED,
-                               MAKEINTATOM(cls), L"sniplite", WS_POPUP, x, y, 1, 1,
+                               MAKEINTATOM(cls), L"Klyp", WS_POPUP, x, y, 1, 1,
                                NULL, NULL, win->instance, NULL);
     if (!hwnd) {
         free_pin(p);
@@ -1819,171 +1508,10 @@ static bool present_new_pin(win_context_t *win, int x, int y, pin_bitmap_t image
         win->pin_capacity = (int32_t)capacity;
     }
     win->pin_windows[win->pin_count++] = hwnd;
-    p->published = true;
-    win_watch_pin_order();
     win->pins_hidden = false;
     ShowWindow(hwnd, SW_SHOWNA);
     SetForegroundWindow(hwnd);
-    if (pin_keys_enabled) track_pin_keys(hovered_pin(win));
     return true;
-}
-
-static bool read_recent(recall_item item, pin_bitmap_t *out, WCHAR **caption) {
-    recall_info r = item.info;
-    pin_bitmap_t image;
-    if (!pin_bitmap(&image, r.width, r.height)) return false;
-    size_t count = (size_t)r.width * r.height;
-    WCHAR *text = r.text_units ? calloc(r.text_units + 1, sizeof(WCHAR)) : NULL;
-    void *pixels = image.pixels;
-    if (r.white) {
-        image.hdr = pin_hdr_alloc(count);
-        image.white = r.white;
-        pixels = image.hdr;
-    }
-    if (!recall_read(&item, pixels, text)) {
-        drop_bitmap(image);
-        free(text);
-        return false;
-    }
-    if (r.white) snip_core_scrgb_to_sdr(image.hdr, image.pixels, r.width, r.height, r.white);
-    else win_opaque(image.pixels, count);
-    *out = image;
-    *caption = text;
-    return true;
-}
-
-static bool show_history_index(win_pin_data_t *p, int i);
-
-static bool open_recent(win_context_t *win, unsigned index, bool restore) {
-    if (!restore) {
-        for (int i = win->pin_count; i-- > 0;) {
-            HWND hwnd = win->pin_windows[i];
-            win_pin_data_t *p = pin_data(hwnd);
-            if (!p || !p->history_serial || !IsWindowVisible(hwnd) || hwnd == editing_pin) continue;
-            if (p->saving || p->dragging || !show_history_index(p, (int)index)) return false;
-            if (i != win->pin_count - 1) {
-                memmove(win->pin_windows + i, win->pin_windows + i + 1, (win->pin_count - i - 1) * sizeof(HWND));
-                win->pin_windows[win->pin_count - 1] = hwnd;
-            }
-            SetForegroundWindow(hwnd);
-            return true;
-        }
-    }
-    recall_item item = recent[index];
-    recall_info r = item.info;
-    pin_bitmap_t image;
-    WCHAR *text;
-    if (!read_recent(item, &image, &text)) return false;
-    if (!present_new_pin(win, r.x, r.y, image, !restore, text)) return false;
-    win_pin_data_t *p = pin_data(win->pin_windows[win->pin_count-1]);
-    if (restore) {
-        RECT bounds = {r.x, r.y, r.x + r.view_w, r.y + r.view_h};
-        keep_pin_visible(&bounds);
-        if (present_pin(p, bounds, false))
-            p->zoom = p->initial_fit = (float)max(r.view_w,r.view_h) / max(r.width,r.height);
-        if (index < recent_count && recent[index].serial == item.serial) recall_drop(index);
-    } else {
-        p->history_serial = item.serial;
-        WCHAR status[32];
-        unsigned count, pos = recall_badge(item.serial, &count);
-        wsprintfW(status, L"%u / %u", pos, count);
-        pin_status(p, status);
-    }
-    return true;
-}
-
-static bool browse_history(win_pin_data_t *p, int direction) {
-    if (!p || !snip_core_history_mode() || p->saving || p->dragging) return false;
-    int i = recall_page(p->history_serial, p->source_serial, direction);
-    if (!show_history_index(p, i)) return false;
-    if (GetForegroundWindow() != p->hwnd) SetForegroundWindow(p->hwnd);
-    return true;
-}
-
-static bool show_history_index(win_pin_data_t *p, int i) {
-    if (i < 0 || p->history_serial == recent[i].serial) {
-        unsigned count, pos = recall_badge(p->history_serial ? p->history_serial : p->source_serial, &count);
-        WCHAR status[32];
-        wsprintfW(status, L"%u / %u", pos, count);
-        pin_status(p, status);
-        return i >= 0;
-    }
-    recall_item item = recent[i];
-    pin_bitmap_t image;
-    WCHAR *text = NULL;
-    const pin_bitmap_t *home = &p->home.image;
-    if (item.serial == p->source_serial && home->dib && !item.info.text_units &&
-        home->w == item.info.width && home->h == item.info.height && home->white == item.info.white) {
-        /* Edits and rotations replace the bitmap and clear source_serial. */
-        image = *home;
-        image.borrowed = true;
-    } else if (!read_recent(item, &image, &text)) return false;
-    POINT pt = {0};
-    GetCursorPos(&pt);
-    MONITORINFO mi = {.cbSize = sizeof(mi)};
-    GetMonitorInfoW(MonitorFromWindow(p->hwnd, MONITOR_DEFAULTTONEAREST), &mi);
-    RECT old = p->bounds, work = mi.rcWork;
-    if (!p->page_zoom) p->page_zoom = p->zoom;
-    recall_anchor anchor = p->page_anchor;
-    recall_view view = recall_layout(&anchor,
-        (recall_rect){old.left, old.top, old.right - old.left, old.bottom - old.top},
-        (recall_rect){work.left, work.top, work.right - work.left, work.bottom - work.top},
-        pt.x, pt.y, image.w, image.h, p->page_zoom);
-    recall_rect r = view.frame;
-    RECT bounds = {r.x, r.y, r.x + r.w, r.y + r.h};
-    unsigned count, pos = recall_badge(item.serial, &count);
-    wsprintfW(p->badge, L"%u / %u", pos, count);
-    if (!snip_core_notices_enabled()) p->badge[0] = 0;
-    if (!display_page(p, image, text, bounds, item.serial)) {
-        drop_bitmap(image);
-        free(text);
-        p->badge[0] = 0;
-        return false;
-    }
-    p->page_anchor = anchor;
-    p->zoom = (float)view.zoom;
-    p->initial_fit = min(1.0f, min((float)(work.right - work.left) / image.w,
-                                    (float)(work.bottom - work.top) / image.h));
-    if (p->badge[0]) SetTimer(p->hwnd, PIN_BADGE, NOTICE_BADGE_MS, NULL);
-    return true;
-}
-
-unsigned win_history_count(bool pins) {
-    if (!snip_core_history_mode()) return 0;
-    return recall_count(pins);
-}
-
-bool win_history(void *ctx, int cmd, const uint32_t *pixels, int w, int h) {
-    if ((cmd & ~REC_OWNED) == REC_ADD_PIN) {
-        /* The pin already owns the final linear image, including marks. */
-        win_context_t *win = ctx;
-        win_pin_data_t *p = win->pin_count ? pin_data(win->pin_windows[win->pin_count - 1]) : NULL;
-        if (!p || p->image.w != w || p->image.h != h) return false;
-        recall_info info = {.width = w, .height = h, .white = p->image.white};
-        bool hdr = remember_pin_hdr(info, p->image.hdr);
-        if (!hdr && !recall_command(cmd, pixels, w, h)) return false;
-        if (hdr && (cmd & REC_OWNED)) free((void *)pixels);
-        p->source_serial = recent[recent_count - 1].serial;
-        return true;
-    }
-    if ((cmd & ~REC_OWNED) == REC_ADD && recall_frame(w, h)) {
-        if (cmd & REC_OWNED) free((void *)pixels);
-        return true;
-    }
-    if (cmd != REC_RESTORE && cmd != REC_LATEST) return recall_command(cmd, pixels, w, h);
-    int i = recall_find(cmd == REC_RESTORE, 0, -1);
-    return i >= 0 && open_recent(ctx, (unsigned)i, cmd == REC_RESTORE);
-}
-
-bool win_pin_action(win_context_t *win, int cmd) {
-    if (cmd == 7 || cmd == 8) return win_history(win, cmd == 7 ? REC_RESTORE : REC_LATEST, NULL, 0, 0);
-    if (!win->pin_count || cmd < 1 || cmd > 10) return false;
-    win_pin_data_t *p = pin_data(win->pin_windows[win->pin_count-1]);
-    if (!p || p->saving || p->hwnd == editing_pin || (cmd == 9 && !p->original_text)) return false;
-    if (cmd == 10) return toggle_thumbnail(p);
-    if (cmd == 4 && (!SNIP_HAS_OCR || !snip_core_settings().ocr_enabled)) return false;
-    if (cmd == 3 && (snip_core_is_capturing() || win_long_active())) return false;
-    return pin_command(p, cmd == 6 ? PIN_CLOSE : cmd == 9 ? PIN_TEXT : cmd);
 }
 
 /* Start each new pin at its captured physical size regardless of monitor DPI. */
@@ -1996,31 +1524,18 @@ bool win_pin_create(void *ctx, int32_t display_index, snip_rect_t frame, const u
     if (!pin_bitmap(&image, w, h)) return false;
     for (int32_t y = 0; y < h; ++y)
         memcpy(image.pixels + (size_t)y * w, px + (size_t)y * stride, (size_t)w * sizeof(uint32_t));
-    win_pin_data_t *p = replacing ? pin_data(editing_pin) : NULL;
-    if (replacing && (!p || w != p->image.w || h != p->image.h || p->saving)) {
-        drop_bitmap(image);
+    if (replacing) {
+        win_pin_data_t *p = pin_data(editing_pin);
+        if (p && w == p->image.w && h == p->image.h) return replace_pin(p, image);
+        DeleteObject(image.dib);
         return false;
     }
-    win_display_slot_t *slot = display_index >= 0 && display_index < win->captured_count
-                             ? &win->slots[display_index] : NULL;
-    const uint16_t *source = p ? p->image.hdr : slot ? slot->hdr_pixels : NULL;
-    if (p) image.white = p->image.white;
-    else if ((source || display_index < 0) && w == frame.right - frame.left && h == frame.bottom - frame.top)
-        image.white = snip_core_hdr_selection(display_index, frame);
-    if (image.white > 0) {
-        image.hdr = pin_hdr_alloc((size_t)w * h);
-        if (!image.hdr || !snip_core_render_hdr_pin(display_index, frame, source, image.hdr)) {
-            drop_bitmap(image);
-            return false;
-        }
-    }
-    if (p) return replace_pin(p, image);
     int x = frame.left, y = frame.top;
     if (display_index >= 0 && display_index < win->captured_count) {
         x += win->slots[display_index].monitor_rect.left;
         y += win->slots[display_index].monitor_rect.top;
     }
-    return present_new_pin(win, x, y, image, h > frame.bottom - frame.top, NULL);
+    return present_new_pin(win, x, y, image, h > frame.bottom - frame.top);
 }
 
 /* Don't keep the clipboard open during font lookup, layout or drawing. */
@@ -2122,159 +1637,36 @@ static bool read_pin_bitmap(pin_bitmap_t *out) {
     return false;
 }
 
-/* Full-range BT.2020 PQ. Color information may follow resolution or text
- * chunks. Read only chunk headers from the same stream the decoder uses.
- * The clipboard path already has the bytes and must not call WIC while locked. */
-static bool pin_pq_header(const BYTE *data, size_t size, IWICStream *stream) {
-    if (size < 49 || memcmp(data, "\x89PNG\r\n\x1a\n\0\0\0\rIHDR", 16) ||
-        (data[24] != 8 && data[24] != 16) || (data[25] != 2 && data[25] != 6)) return false;
-    size_t pos = 33;
-    BYTE header[16];
-    for (;;) {
-        const BYTE *p;
-        if (pos <= size - sizeof header) {
-            p = data + pos;
-        } else {
-            ULONG got;
-            if (!stream || FAILED(IWICStream_Seek(stream, (LARGE_INTEGER){.QuadPart = pos}, STREAM_SEEK_SET, NULL)) ||
-                FAILED(IWICStream_Read(stream, header, sizeof header, &got)) || got != sizeof header) return false;
-            p = header;
-        }
-        if (!memcmp(p + 4, "cICP", 4))
-            return !memcmp(p, "\0\0\0\4cICP\x09\x10\0\1\x4d\x23\x23\xfe", 16);
-        if (!memcmp(p + 4, "IDAT", 4) || !memcmp(p + 4, "IEND", 4)) return false;
-        size_t n = (size_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3];
-        if (n > INT32_MAX || pos > SIZE_MAX - n - 12) return false;
-        pos += 12 + n;
-    }
-}
-
-static bool decode_pq_pin(pin_bitmap_t *out, IWICImagingFactory *factory, IWICBitmapFrameDecode *frame, UINT w, UINT h) {
-    static const GUID rgb48 = {
-        0x6fddc324, 0x4e03, 0x4bfe, { 0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x15 }
-    };
-    GUID format;
-    if (FAILED(IWICBitmapFrameDecode_GetPixelFormat(frame, &format))) return false;
-    IWICBitmapSource *src = (IWICBitmapSource *)frame;
-    IWICFormatConverter *converter = NULL;
-    if (!IsEqualGUID(&format, &rgb48)) {
-        /* Pins have an opaque image plane. Expand RGB and RGBA to straight
-         * RGB16 codes before decoding PQ, without an 8-bit intermediate. */
-        if (FAILED(IWICImagingFactory_CreateFormatConverter(factory, &converter))) return false;
-        if (FAILED(IWICFormatConverter_Initialize(converter, src, &rgb48, WICBitmapDitherTypeNone,
-                                                  NULL, 0, WICBitmapPaletteTypeCustom))) {
-            IWICFormatConverter_Release(converter);
-            return false;
-        }
-        src = (IWICBitmapSource *)converter;
-    }
-    uint16_t *pixels = pin_hdr_alloc((size_t)w * h);
-    bool ok = pixels && SUCCEEDED(IWICBitmapSource_CopyPixels(src, NULL, w * 6, w * h * 6, (BYTE *)pixels));
-    if (converter) IWICFormatConverter_Release(converter);
-    if (ok) {
-        /* PQ stores absolute luminance. Use 203 nits as the SDR preview white. */
-        out->hdr = pixels;
-        out->white = 203.0f / 80.0f;
-        snip_core_pq_to_scrgb(pixels, out->pixels, w, h, out->white);
-    } else pin_hdr_release(pixels);
-    return ok;
-}
-
-static bool read_pin_image(pin_bitmap_t *out, const wchar_t *path, BYTE *png, DWORD length) {
+/* Explorer can put a file on the clipboard without offering bitmap data. */
+static bool read_pin_file(pin_bitmap_t *out, const wchar_t *path) {
     HRESULT hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     IWICImagingFactory *factory = NULL;
-    IWICStream *stream = NULL;
     IWICBitmapDecoder *decoder = NULL;
     IWICBitmapFrameDecode *frame = NULL;
     IWICFormatConverter *convert = NULL;
     UINT w = 0, h = 0;
-    bool ok = false, pq = png != NULL;
-    if (FAILED(CoCreateInstance(&kClsidWicFactory, NULL, CLSCTX_INPROC_SERVER, &kIidWicFactory, (void **)&factory)) ||
-        FAILED(IWICImagingFactory_CreateStream(factory, &stream))) goto done;
-    if (path) {
-        BYTE header[49];
-        ULONG bytes;
-        if (FAILED(IWICStream_InitializeFromFilename(stream, path, GENERIC_READ)) ||
-            FAILED(IWICStream_Read(stream, header, sizeof(header), &bytes))) goto done;
-        pq = pin_pq_header(header, bytes, stream);
-        if (FAILED(IWICStream_Seek(stream, (LARGE_INTEGER){0}, STREAM_SEEK_SET, NULL))) goto done;
-    } else if (FAILED(IWICStream_InitializeFromMemory(stream, png, length))) goto done;
-    if (FAILED(IWICImagingFactory_CreateDecoderFromStream(factory, (IStream *)stream, NULL, WICDecodeMetadataCacheOnDemand, &decoder)) ||
-        FAILED(IWICBitmapDecoder_GetFrame(decoder, 0, &frame)) ||
-        FAILED(IWICBitmapFrameDecode_GetSize(frame, &w, &h)) || !w || !h || w > 128u * 1024 * 1024 / h ||
-        !pin_bitmap(out, (int)w, (int)h)) goto done;
-    if (pq) {
-        ok = decode_pq_pin(out, factory, frame, w, h);
-    } else if (SUCCEEDED(IWICImagingFactory_CreateFormatConverter(factory, &convert)) &&
-               SUCCEEDED(IWICFormatConverter_Initialize(convert, (IWICBitmapSource *)frame, &kPix32Bgra, WICBitmapDitherTypeNone,
-                                                        NULL, 0, WICBitmapPaletteTypeCustom))) {
+    bool ok = false;
+    if (SUCCEEDED(CoCreateInstance(&kClsidWicFactory, NULL, CLSCTX_INPROC_SERVER, &kIidWicFactory, (void **)&factory)) &&
+        SUCCEEDED(IWICImagingFactory_CreateDecoderFromFilename(factory, path, NULL, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder)) &&
+        SUCCEEDED(IWICBitmapDecoder_GetFrame(decoder, 0, &frame)) &&
+        SUCCEEDED(IWICBitmapFrameDecode_GetSize(frame, &w, &h)) && w && h && w <= 128u * 1024 * 1024 / h &&
+        SUCCEEDED(IWICImagingFactory_CreateFormatConverter(factory, &convert)) &&
+        SUCCEEDED(IWICFormatConverter_Initialize(convert, (IWICBitmapSource *)frame, &kPix32Bgra, WICBitmapDitherTypeNone,
+                                                NULL, 0, WICBitmapPaletteTypeCustom)) && pin_bitmap(out, (int)w, (int)h)) {
         ok = SUCCEEDED(IWICFormatConverter_CopyPixels(convert, NULL, w * 4, w * h * 4, (BYTE *)out->pixels));
+        if (!ok) DeleteObject(out->dib);
     }
-    if (!ok) {
-        drop_bitmap(*out);
-        *out = (pin_bitmap_t){0};
-    }
-done:
     if (convert) IWICFormatConverter_Release(convert);
     if (frame) IWICBitmapFrameDecode_Release(frame);
     if (decoder) IWICBitmapDecoder_Release(decoder);
-    if (stream) IWICStream_Release(stream);
     if (factory) IWICImagingFactory_Release(factory);
     if (SUCCEEDED(hr)) CoUninitialize();
     return ok;
 }
 
-/* Explorer can put a file on the clipboard without offering bitmap data. */
-static bool read_pin_file(pin_bitmap_t *out, const wchar_t *path) {
-    return read_pin_image(out, path, NULL, 0);
-}
-
-#if SNIP_HAS_OCR
-bool win_read_image(const WCHAR *path, snip_capture_sink_t sink, void *ctx) {
-    pin_bitmap_t image = {0};
-    if (!read_pin_file(&image,path)) return false;
-    snip_rect_t box = {0,0,image.w,image.h};
-    bool ok = sink(ctx,-1,box,image.pixels,NULL,0,SNIP_CAPTURE_COPY,false);
-    drop_bitmap(image);
-    return ok;
-}
-#endif
-
-/* Prefer a native HDR PNG to its compatibility DIB. Keep expensive image
- * decoding outside the clipboard lock. */
-static BYTE *pin_clipboard_pq(DWORD *length) {
-    UINT format = RegisterClipboardFormatW(L"PNG");
-    HGLOBAL data = format && IsClipboardFormatAvailable(format) ? GetClipboardData(format) : NULL;
-    SIZE_T size = data ? GlobalSize(data) : 0;
-    if (!size || size > 1024u * 1024 * 1024) return NULL;
-    const BYTE *src = GlobalLock(data);
-    if (!src) return NULL;
-    BYTE *png = pin_pq_header(src, size, NULL) ? malloc(size) : NULL;
-    if (png) {
-        memcpy(png, src, size);
-        *length = (DWORD)size;
-    }
-    GlobalUnlock(data);
-    return png;
-}
-
 /* Release the clipboard before decoding a file or opening a window. */
-static bool read_pin_clipboard(win_context_t *win, pin_bitmap_t *image, WCHAR **original) {
+static bool read_pin_clipboard(win_context_t *win, pin_bitmap_t *image) {
     if (!win_clipboard_open(win->daemon_hwnd)) return false;
-    DWORD length;
-    BYTE *png = pin_clipboard_pq(&length);
-    if (png) {
-        DWORD sequence = GetClipboardSequenceNumber();
-        CloseClipboard();
-        bool decoded = read_pin_image(image, NULL, png, length);
-        free(png);
-        if (decoded) return true;
-        if (!win_clipboard_open(win->daemon_hwnd)) return false;
-        if (GetClipboardSequenceNumber() != sequence) {
-            CloseClipboard();
-            return false;
-        }
-    }
     wchar_t path[MAX_PATH] = {0};
     WCHAR *text = NULL;
     bool large = false;
@@ -2287,7 +1679,7 @@ static bool read_pin_clipboard(win_context_t *win, pin_bitmap_t *image, WCHAR **
     CloseClipboard();
     if (text) {
         ok = pin_text_card(image, text, &large);
-        if (ok) *original = text; else free(text);
+        free(text);
     }
     if (large) {
         win_label_t msg;
@@ -2299,11 +1691,10 @@ static bool read_pin_clipboard(win_context_t *win, pin_bitmap_t *image, WCHAR **
 bool win_pin_open(win_context_t *win, const wchar_t *path, SIZE *size) {
     if (!win) return false;
     pin_bitmap_t image = {0};
-    WCHAR *original = NULL;
-    if (!(path && *path ? read_pin_file(&image, path) : read_pin_clipboard(win, &image, &original))) return false;
+    if (!(path && *path ? read_pin_file(&image, path) : read_pin_clipboard(win, &image))) return false;
     win_opaque(image.pixels, (size_t)image.w * image.h);
     if (size) *size = (SIZE){ image.w, image.h };
-    return present_new_pin(win, 0, 0, image, true, original);
+    return present_new_pin(win, 0, 0, image, true);
 }
 
 /* Toggle visibility of all floating pin windows. */
@@ -2315,10 +1706,8 @@ void win_pin_toggle_all(void *ctx) {
             ShowWindow(win->pin_windows[i], win->pins_hidden ? SW_HIDE : SW_SHOWNA);
         }
     }
-    if (pin_keys_enabled) track_pin_keys(hovered_pin(win));
 }
 
-#if SNIP_HAS_OCR
 /* A capture owns one non-activating panel. Pin and scroll results instead get
  * independent windows and never dismiss a newer capture. */
 enum { OCR_EDIT = 1000, OCR_COPY, OCR_TABLE, OCR_MD };
@@ -2800,7 +2189,6 @@ void win_ocr_panel(void *ctx, int32_t display, snip_rect_t region, const char *t
 void win_ocr_show_result(void *ctx, const char *text, size_t len) {
     if (len) ocr_open(ctx, NULL, (snip_rect_t){0}, text, len);
 }
-#endif
 
 /* Non-activating bars do not receive the foreground app's Alt events.
  * Watch the modifier only while the pointer is over a bar. The timer also
@@ -2875,7 +2263,7 @@ static struct {
     snip_rect_t region;
     int32_t display;
     RECT area;
-    int w, h, thumb_w, thumb_h, quiet, previous, misses, wheel_parts;
+    int w, h, thumb_w, thumb_h, quiet, previous, misses;
     HDC dc;
     HBITMAP dib;
     uint32_t *pixels, *scratch;
@@ -2989,7 +2377,6 @@ static void long_command(int id) {
             KillTimer(panel, 2);
             bar->automatic = 1;
         } else if (scrolling.target && SetTimer(panel, 2, 1100, NULL)) {
-            scrolling.wheel_parts = scrolling.h < 160 * bar->scale ? 4 : scrolling.h < 320 * bar->scale ? 2 : 1;
             scrolling.misses = 0;
             scrolling.previous = -1;
             bar->automatic = 2;
@@ -3034,7 +2421,7 @@ static void long_command(int id) {
 static void long_step(void) {
     snip_long_bar_t *bar = &scrolling.bar;
     if (bar->automatic != 2) return;
-    POINT pt = {scrolling.area.left + scrolling.w / 2, scrolling.area.top + scrolling.h * 2 / 3};
+    POINT pt = {scrolling.area.left + scrolling.w / 2, scrolling.area.top + scrolling.h / 2};
     HWND child = WindowFromPoint(pt);
     HWND root = GetAncestor(child, GA_ROOT);
     DWORD pid = 0;
@@ -3044,24 +2431,12 @@ static void long_step(void) {
         return;
     }
     if (bar->partial) return;
-    if (scrolling.previous < 0 && scrolling.wheel_parts > 1) SetTimer(scrolling.panel, 2, 550, NULL);
     scrolling.misses = scrolling.previous == bar->rows ? scrolling.misses + 1 : 0;
     scrolling.previous = bar->rows;
-    /* Small views need overlap. Let controls that accumulate fractional
-     * wheel ticks receive a full detent before deciding the page is stuck. */
-    if (scrolling.wheel_parts > 1 && scrolling.misses >= scrolling.wheel_parts && bar->rows == scrolling.h) {
-        /* Some controls discard fractional ticks entirely. */
-        scrolling.wheel_parts = 1;
-        scrolling.misses = 0;
-        SetTimer(scrolling.panel, 2, 1100, NULL);
-    }
-    if (scrolling.misses >= scrolling.wheel_parts + 1 ||
-        !PostMessageW(child, WM_MOUSEWHEEL, MAKEWPARAM(0, -WHEEL_DELTA / scrolling.wheel_parts), MAKELPARAM(pt.x, pt.y))) {
+    if (scrolling.misses >= 2 ||
+        !PostMessageW(child, WM_MOUSEWHEEL, MAKEWPARAM(0, -WHEEL_DELTA), MAKELPARAM(pt.x, pt.y))) {
         long_command(SNIP_LONG_AUTO);
         if (bar->rows == scrolling.h) bar->automatic = 3;
-    } else if (scrolling.quiet >= 12) {
-        scrolling.quiet = 0;
-        SetTimer(scrolling.panel, 1, 30, NULL);
     }
 }
 
@@ -3073,10 +2448,6 @@ static bool long_tick(void) {
     snip_core_stitch_feed(scrolling.pixels, scrolling.w);
     snip_long_bar_t *bar = &scrolling.bar;
     snip_core_stitch_bar(bar, -1, -1, NULL);
-    /* A scroll before our first wheel tick is manual. Do not add a
-     * second step while the user is already controlling the page. */
-    if (bar->automatic == 2 && scrolling.previous < 0 && old.rows != bar->rows)
-        long_command(SNIP_LONG_AUTO);
     if (old.rows == bar->rows && old.position == bar->position && old.paint_revision == bar->paint_revision &&
         old.lost == bar->lost && old.full == bar->full && old.partial == bar->partial) {
         if (++scrolling.quiet == 12) SetTimer(scrolling.panel, 1, 120, NULL);
@@ -3223,7 +2594,7 @@ bool win_long_capture_start(void *ctx, int32_t display_index, snip_rect_t region
     wc.lpszClassName = L"sniplite_next.long_bar";
     if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) goto fail;
 
-    POINT center = {r.left + w / 2, r.top + h * 2 / 3};
+    POINT center = {r.left + w / 2, r.top + h / 2};
     HWND target = GetAncestor(WindowFromPoint(center), GA_ROOT);
     if (target && GetWindowThreadProcessId(target, &scrolling.pid) && scrolling.pid != GetCurrentProcessId()) {
         scrolling.target = target;

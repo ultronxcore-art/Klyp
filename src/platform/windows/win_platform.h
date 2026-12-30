@@ -35,13 +35,8 @@ const wchar_t *win_text_face(const wchar_t *text, size_t count);
 HFONT win_content_font(const WCHAR *face, UINT dpi);
 void win_notice_clear(void);
 bool win_notice_pending(void);
-#if SNIP_HAS_OCR
 bool win_ocr_visible(void);
-#else
-static inline bool win_ocr_visible(void) { return false; }
-#endif
 void win_notice_at(POINT at, const WCHAR *text, UINT duration_ms);
-void win_command_notice(const WCHAR *path);
 void win_notice(const WCHAR *text, UINT duration_ms);
 void win_ocr_notice(const WCHAR *text, UINT duration_ms);
 void win_notice_recorded(const WCHAR *title, const WCHAR *path, const RECT *work, bool audio_warning);
@@ -53,7 +48,6 @@ uint32_t win_system_language(void);
 
 #define BAND_HEIGHT 64
 #define WM_OCR_INSTALLED (WM_APP + 41)
-#define WM_DOWNLOAD_PROGRESS (WM_APP + 42) /* One message per SNIP_DOWNLOAD_* kind. */
 #define WM_OCR_READY (WM_APP + 12)
 #define WM_UPDATE_READY (WM_APP + 14)
 
@@ -88,14 +82,10 @@ typedef struct {
     struct ID3D11Texture2D *staging;
     struct IDXGIOutputDuplication *held;
     struct ID3D11Texture2D *desktop;
-    struct ID3D11Texture2D *probe;
     RECT sample;
     struct ID3D11DeviceContext *reader;
     HMODULE d3d;
     uint16_t *hdr_pixels;
-    struct HdrTransfer *hdr_transfer;
-    int32_t hdr_stride_pixels;
-    float hdr_white;
     uint32_t *back_pixels;
     HDC back_dc;
     HBITMAP back_dib;
@@ -104,7 +94,7 @@ typedef struct {
     HWND overlay_hwnd, paint_hwnd;
     int32_t display_index;
     wchar_t high_surrogate;
-    bool dragging, staged, primed, text_input, composing, read_failed, masked_probe;
+    bool dragging, staged, primed, text_input, composing, read_failed;
     snip_point_t corners[4];
     bool rotated;
     win_layer_t layers[SNIP_LAYER_COUNT];
@@ -115,20 +105,11 @@ struct win_present *win_present_open(struct ID3D11Device *);
 struct win_present *win_present_ref(struct win_present *);
 void win_present_release(struct win_present *);
 bool win_scene_commit(struct win_scene *);
-bool win_scene_previewing(const struct win_scene *);
-struct win_scene *win_scene_prepare(struct win_present *, struct win_scene *, int, int, bool hdr);
-struct win_scene *win_scene_preview(struct win_present *, int, int, HWND, snip_rect_t);
-bool win_scene_freeze(struct win_scene *, struct ID3D11DeviceContext *, struct ID3D11Texture2D *, int, int);
+struct win_scene *win_scene_freeze(struct win_present *, struct ID3D11DeviceContext *, struct ID3D11Texture2D *,
+                                   int, int);
 bool win_scene_close(struct win_scene **, bool reuse);
 bool win_scene_present(win_display_slot_t *);
-struct win_pin_layer;
-void win_pin_layer_close(struct win_pin_layer **layer);
-void win_pin_layer_update(struct win_pin_layer **ptr, HWND hwnd, const uint16_t *pixels, int w, int h);
-bool win_pin_layer_place(struct win_pin_layer *layer, RECT view, RECT image, RECT badge, bool border);
-bool win_pin_layer_move(struct win_pin_layer *layer, RECT view);
 void win_queue_pixels(win_display_slot_t *);
-bool win_finish_probe(win_display_slot_t *);
-void win_preview_selection(win_display_slot_t *);
 bool win_read_pixels(win_display_slot_t *);
 
 typedef struct {
@@ -143,8 +124,6 @@ typedef struct {
     int32_t display_count;
     int32_t captured_count;
     bool first_frame, refresh_gpu;
-    struct { HWND hwnd; struct win_scene *scene; } shades[SNIP_MAX_DISPLAYS];
-    int shade_count;
     bool transient;
     struct {
         double start, grab, ready, painted, focused;
@@ -167,7 +146,7 @@ typedef struct {
 /* Each bar and the magnifier has a dedicated core surface. Multiple
  * displays can retain different frames, so they keep independent copies. */
 static inline bool win_borrowed_layer(const win_context_t *win, int32_t kind) {
-    return kind == SNIP_LAYER_CANVAS || kind == SNIP_LAYER_DRAG ||
+    return kind == SNIP_LAYER_CANVAS ||
            (win->display_count == 1 && kind >= SNIP_LAYER_TOOLBAR && kind <= SNIP_LAYER_MAGNIFIER);
 }
 
@@ -247,7 +226,6 @@ void win_list_fonts(void (*add)(void *, const char *), void *user);
 /* Preferences window (win_preferences.c). */
 void win_settings_show(void *ctx);
 bool win_prefs_active(void);
-void win_prefs_tick(HWND hwnd, bool progress);
 
 /* Clipboard, file saving, Pin windows, OCR results and scrolling capture (win_io.c). */
 bool win_clipboard_open(HWND owner);
@@ -276,16 +254,6 @@ bool win_pin_create(void *ctx,
                     int32_t h,
                     int32_t stride);
 void win_pin_toggle_all(void *ctx);
-void win_watch_pin_order(void);
-void win_pin_keys(win_context_t *win, bool enabled);
-void win_pin_restore_order(win_context_t *win);
-#if SNIP_HAS_MCP
-bool win_mcp_copy_config(void);
-void win_mcp_notice(const WCHAR *caller);
-#endif
-unsigned win_history_count(bool pins);
-bool win_history(void *ctx, int cmd, const uint32_t *pixels, int w, int h);
-bool win_pin_action(win_context_t *win, int cmd);
 void win_pin_close_all(win_context_t *win);
 bool win_pin_open(win_context_t *win, const wchar_t *path, SIZE *size);
 bool win_save_in(wchar_t path[MAX_PATH], const uint32_t *px, int w, int h, const uint8_t *png, size_t length);
@@ -302,18 +270,13 @@ bool win_ocr_recognize_async(void *ctx,
 void win_ocr_complete(win_context_t *win);
 bool win_ocr_packed(void);
 bool win_ocr_installed(void);
-bool win_ocr_download(HWND owner, bool base, BYTE *data, DWORD max, DWORD *size);
 void win_ocr_manage(win_context_t *win, bool install);
 void win_ocr_refresh(win_context_t *win);
 void win_ocr_prepare(win_context_t *win);
 void win_ocr_stop(void);
 int win_ocr_child(const char *handle);
 typedef void (__cdecl *win_ocr_line_t)(void *, int, int, int, int, const char *, int);
-bool win_ocr_key_store(unsigned field, const WCHAR *value);
-bool win_ocr_png(const uint32_t *pixels, int w, int h, BYTE *out, DWORD *capacity);
-bool win_ocr_model_download(HWND owner, unsigned model, BYTE *data, DWORD max, DWORD *size);
-bool win_ocr_model_ready(unsigned model);
-bool win_ocr_offline(unsigned model, const uint32_t *pixels, int width, int height, win_ocr_line_t emit, void *ctx);
+bool win_ocr_offline(const uint32_t *pixels, int width, int height, win_ocr_line_t emit, void *ctx);
 bool win_long_capture_start(void *ctx, int32_t display_index, snip_rect_t region);
 typedef struct {
     POINT grab;
@@ -327,26 +290,16 @@ bool win_long_active(void);
 DWORD win_long_save(HWND panel, bool enable);
 uint32_t win_modifiers(void);
 void win_long_cancel(void);
-#if SNIP_HAS_RECORD
 int win_record_state(void);
 void win_record_shortcuts(bool enable);
 void win_record_sync_pause(bool allowed);
-void win_record_stop_available(bool available);
-#else
-static inline int win_record_state(void) { return 0; }
-static inline void win_record_shortcuts(bool enable) { (void)enable; }
-static inline void win_record_stop_available(bool available) { (void)available; }
-#endif
 typedef enum { WIN_UPDATE_CHECK, WIN_UPDATE_AUTO, WIN_UPDATE_INSTALL } win_update_request_t;
 void win_update_start(win_context_t *win, win_update_request_t request);
 void win_tray_update(const char *tag);
 void win_update_finish(win_context_t *win);
+void win_update_resume(void);
 void win_record_command(bool stop);
-#if SNIP_HAS_RECORD
 void win_record_set_border(bool visible);
-#else
-static inline void win_record_set_border(bool visible) { (void)visible; }
-#endif
 void win_record_shutdown(void);
 void win_record_start(void *ctx, int32_t display_index, snip_rect_t region, bool as_gif);
 const WCHAR *win_config_name(void);

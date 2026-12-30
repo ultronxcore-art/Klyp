@@ -82,9 +82,8 @@ static bool open_engine(const WCHAR *dir) {
 }
 
 /* The host serializes calls. Each UTF-8 span is borrowed for one callback. */
-int __cdecl snip_ocr_v1(const wchar_t *dir, const wchar_t *model, const uint32_t *pixels,
+int __cdecl snip_ocr_v1(const wchar_t *dir, const uint32_t *pixels,
                                             int width, int height, emit_line emit, void *ctx) {
-    recognizer_file = model;
     if (!pixels) return ready() || open_engine(dir);
     if (!dir || (unsigned)((dir[0] | 32) - 'a') >= 26 || dir[1] != ':' || dir[2] != '\\' ||
         !emit || width <= 0 || height <= 0 || (int64_t)width * height > (1 << 28)) return 0;

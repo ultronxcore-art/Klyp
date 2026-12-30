@@ -89,7 +89,6 @@ static int display_color(const WCHAR *name, UINT *white, bool confirmed_hdr)
 
 int shot_output_mode(IDXGIOutput *out, const WCHAR *device)
 {
-    if (!out) return display_color(device, NULL, false);
     static const GUID iid = {0x068346e8, 0xaaec, 0x4b84, {0xad, 0xd7, 0x13, 0x7f, 0x51, 0x3f, 0x77, 0xa1}};
     IDXGIOutput6 *out6 = NULL;
     if (SUCCEEDED(IDXGIOutput_QueryInterface(out, &iid, (void **)&out6))) {
@@ -129,25 +128,23 @@ static bool hdr_dup_float(IDXGIOutputDuplication **dup)
 
 UINT shot_hdr_duplicate(IDXGIOutput1 *out, ID3D11Device *device, const WCHAR *name, IDXGIOutputDuplication **dup)
 {
-    *dup = NULL;
-    UINT white = shot_sdr_white(name);
-    return white && shot_open_hdr(out, device, dup) ? white : 0;
-}
-
-bool shot_open_hdr(IDXGIOutput1 *out, ID3D11Device *device, IDXGIOutputDuplication **dup)
-{
     static const GUID iid = {0x80a07424, 0xab52, 0x42eb, {0x83, 0x3c, 0x0c, 0x42, 0xfd, 0x28, 0x2d, 0x98}};
     static const DXGI_FORMAT formats[] = {DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_B8G8R8A8_UNORM};
+    UINT white = shot_sdr_white(name);
     *dup = NULL;
+    if (!white)
+        return 0;
     IDXGIOutput5 *out5 = NULL;
     if (SUCCEEDED(IDXGIOutput1_QueryInterface(out, &iid, (void **)&out5))) {
         HRESULT hr = IDXGIOutput5_DuplicateOutput1(out5, (IUnknown *)device, 0, COUNTOF(formats), formats, dup);
         IDXGIOutput5_Release(out5);
         if (SUCCEEDED(hr) && hdr_dup_float(dup))
-            return true;
+            return white;
     }
     /* Some HDR drivers expose scRGB only through the original interface. */
-    return SUCCEEDED(IDXGIOutput1_DuplicateOutput(out, (IUnknown *)device, dup)) && hdr_dup_float(dup);
+    if (SUCCEEDED(IDXGIOutput1_DuplicateOutput(out, (IUnknown *)device, dup)) && hdr_dup_float(dup))
+        return white;
+    return 0;
 }
 
 /* The boundary between two adjacent 8-bit sRGB codes, on the linear scale.

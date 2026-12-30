@@ -53,8 +53,6 @@ typedef struct {
     /* Optional top-down linear scRGB, RGBA binary16, 1.0 = 80 nits. */
     const uint16_t *hdr_rgba16f;
     int32_t hdr_stride_pixels;
-    float hdr_white; /* scRGB display reference white, zero for canonical 203 nits */
-    bool retained_layers;
 } snip_display_t;
 
 /* Snapshot of all active displays for a capture session. */
@@ -67,7 +65,6 @@ typedef struct {
     /* Original pixels when the pin preview is scaled, valid until capture_end. */
     const uint32_t *pin_pixels;
     snip_size_t pin_size;
-    const uint16_t *pin_hdr;
 } snip_display_list_t;
 
 /* Global hotkey actions dispatched from platform to core. */
@@ -87,40 +84,37 @@ typedef enum {
     SNIP_ACTION_RECORD_GIF = 12,
     SNIP_ACTION_SAVE_SCREEN = 13,
     SNIP_ACTION_SAVE_WINDOW = 14,
-    SNIP_ACTION_CLOSE_PINS = 15,
-    SNIP_ACTION_SIZE_CAPTURE = 16,
-    SNIP_ACTION_RESTORE_PIN = 17
+    SNIP_ACTION_CLOSE_PINS = 15
 } snip_action_t;
 
 /* Semantic roles of retained compositor layers for zero-upload movement. */
 typedef enum {
     SNIP_LAYER_BACKGROUND = 0,
-    SNIP_LAYER_CANVAS = 1,
-    SNIP_LAYER_DRAG = 2,
-    SNIP_LAYER_DIM_TOP = 3,
-    SNIP_LAYER_DIM_BOTTOM = 4,
-    SNIP_LAYER_DIM_LEFT = 5,
-    SNIP_LAYER_DIM_RIGHT = 6,
-    SNIP_LAYER_FRAME_TOP = 7,
-    SNIP_LAYER_FRAME_BOTTOM = 8,
-    SNIP_LAYER_FRAME_LEFT = 9,
-    SNIP_LAYER_FRAME_RIGHT = 10,
-    SNIP_LAYER_HANDLES = 11,
-    SNIP_LAYER_HANDLE_TOP = 12,
-    SNIP_LAYER_HANDLE_TR = 13,
-    SNIP_LAYER_HANDLE_LEFT = 14,
-    SNIP_LAYER_HANDLE_RIGHT = 15,
-    SNIP_LAYER_HANDLE_BL = 16,
-    SNIP_LAYER_HANDLE_BOTTOM = 17,
-    SNIP_LAYER_HANDLE_BR = 18,
-    SNIP_LAYER_TOOLBAR = 19,
-    SNIP_LAYER_PROPBAR = 20,
-    SNIP_LAYER_MAGNIFIER = 21,
-    SNIP_LAYER_SIZE_BADGE = 22,
-    SNIP_LAYER_TOOLTIP = 23,
-    SNIP_LAYER_DIRECTION = 24,
-    SNIP_LAYER_POPUP = 25,
-    SNIP_LAYER_COUNT = 26
+    SNIP_LAYER_DIM_TOP = 1,
+    SNIP_LAYER_DIM_BOTTOM = 2,
+    SNIP_LAYER_DIM_LEFT = 3,
+    SNIP_LAYER_DIM_RIGHT = 4,
+    SNIP_LAYER_CANVAS = 5,
+    SNIP_LAYER_FRAME_TOP = 6,
+    SNIP_LAYER_FRAME_BOTTOM = 7,
+    SNIP_LAYER_FRAME_LEFT = 8,
+    SNIP_LAYER_FRAME_RIGHT = 9,
+    SNIP_LAYER_HANDLES = 10,
+    SNIP_LAYER_HANDLE_TOP = 11,
+    SNIP_LAYER_HANDLE_TR = 12,
+    SNIP_LAYER_HANDLE_LEFT = 13,
+    SNIP_LAYER_HANDLE_RIGHT = 14,
+    SNIP_LAYER_HANDLE_BL = 15,
+    SNIP_LAYER_HANDLE_BOTTOM = 16,
+    SNIP_LAYER_HANDLE_BR = 17,
+    SNIP_LAYER_TOOLBAR = 18,
+    SNIP_LAYER_PROPBAR = 19,
+    SNIP_LAYER_MAGNIFIER = 20,
+    SNIP_LAYER_SIZE_BADGE = 21,
+    SNIP_LAYER_TOOLTIP = 22,
+    SNIP_LAYER_DIRECTION = 23,
+    SNIP_LAYER_POPUP = 24,
+    SNIP_LAYER_COUNT = 25
 } snip_layer_kind_t;
 
 /* Opaque handle representing a platform compositor visual layer. */

@@ -23,15 +23,6 @@ void macos_refresh_appearance(void);
 void macos_apply_preferences(void);
 #include <stdlib.h>
 #include <string.h>
-#include "../recall.h"
-#include "../notice.h"
-
-@class SnipPinPanel;
-static NSPoint notice_anchor(void);
-static SnipPinPanel *editingPin;
-static CGImageRef finish_bitmap(CGContextRef dc, CGImageRef source);
-static NSColor *notice_gray(int value);
-static void notice_at(NSPoint at, NSString *message, NSString *detail, notice_style style);
 
 /* Only report a text copy requested by the OCR callback. */
 static unsigned text_copies, copy_attempts;
@@ -93,7 +84,7 @@ NSString *macos_capture_stem(void) {
     uint16_t date[] = { (uint16_t)c.year, (uint16_t)c.month, (uint16_t)c.day,
                         (uint16_t)c.hour, (uint16_t)c.minute, (uint16_t)c.second };
     char stem[64];
-    if (!snip_core_file_stem(date, stem, sizeof(stem))) return @"sniplite";
+    if (!snip_core_file_stem(date, stem, sizeof(stem))) return @"Klyp";
     return [NSString stringWithFormat:@"%@%s", g_app_prefix ?: @"", stem];
 }
 
@@ -118,7 +109,10 @@ NSURL *macos_auto_image(NSString *dir, NSString *ext, const char *staged) {
 }
 
 static void export_message(NSString *message, bool info) {
-    notice_at(notice_anchor(), message, nil, info ? (notice_style){false, 3000} : notice_save(false));
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = message;
+    alert.alertStyle = info ? NSAlertStyleInformational : NSAlertStyleWarning;
+    macos_run_dialog(alert);
 }
 
 /* Save BGRA image to disk using Apple ImageIO (PNG/JPEG/BMP). */
@@ -129,8 +123,8 @@ bool macos_image_save_file(void *ctx,
                            int32_t w,
                            int32_t h,
                            int32_t stride) {
+    (void)ctx;
     if (path_utf8 == NULL) return false;
-    if (editingPin && snip_core_settings().hdr_output) format = SNIP_FORMAT_PNG;
     NSURL *url = nil;
     if (*path_utf8) {
         url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path_utf8]];
@@ -138,13 +132,11 @@ bool macos_image_save_file(void *ctx,
         NSString *ext = format == SNIP_FORMAT_JPEG ? @"jpg" : (format == SNIP_FORMAT_BMP ? @"bmp" : @"png");
         url = macos_auto_image(nil, ext, NULL);
     }
-    CGImageRef image = editingPin ? macos_selection_image(ctx, w, h) : NULL;
-    bool ok = image ? macos_save_cgimage(image, url, format) : macos_save_bgra(px, w, h, stride, url, format);
-    if (image) CGImageRelease(image);
+    bool ok = macos_save_bgra(px, w, h, stride, url, format);
     if (!ok) {
         if (!*path_utf8 && url) [NSFileManager.defaultManager removeItemAtURL:url error:nil];
         export_message(macos_label("Cannot save the image. Check the destination folder."), false);
-    } else if (!*path_utf8 && snip_core_notices_enabled()) macos_command_notice(url.path, nil);
+    } else if (!*path_utf8) macos_saved("Saved", url.path);
     return ok;
 }
 
@@ -178,8 +170,8 @@ bool macos_image_save_dialog(void *ctx,
                              int32_t w,
                              int32_t h,
                              int32_t stride) {
-    snip_image_format_t fmt = SNIP_FORMAT_PNG;
-    NSURL *url = choose_image_url(default_name_utf8, editingPin && snip_core_settings().hdr_output ? NULL : &fmt);
+    snip_image_format_t fmt;
+    NSURL *url = choose_image_url(default_name_utf8, &fmt);
     if (!url) return false;
     if (!macos_image_save_file(ctx, url.path.UTF8String, fmt, px, w, h, stride)) return false;
     macos_cli_saved(url.path);
@@ -192,17 +184,13 @@ bool macos_image_save_dialog(void *ctx,
 bool macos_copy_hdr(const uint8_t *png, size_t length, const uint32_t *bgra, int32_t w, int32_t h) {
     CGImageRef img = macos_create_cgimage_from_bgra(bgra, w, h, w);
     if (!img) return false;
-    bool ok = macos_write_hdr(NSPasteboard.generalPasteboard, [NSData dataWithBytes:png length:length], img);
-    CGImageRelease(img);
-    return ok;
-}
-
-bool macos_write_hdr(NSPasteboard *pb, NSData *png, CGImageRef img) {
     NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:img];
+    CGImageRelease(img);
     NSData *tiff = rep.TIFFRepresentation;
     NSPasteboardItem *item = [[NSPasteboardItem alloc] init];
-    if (!tiff || ![item setData:png forType:NSPasteboardTypePNG] ||
+    if (!tiff || ![item setData:[NSData dataWithBytes:png length:length] forType:NSPasteboardTypePNG] ||
         ![item setData:tiff forType:NSPasteboardTypeTIFF]) return false;
+    NSPasteboard *pb = NSPasteboard.generalPasteboard;
     [pb clearContents];
     return [pb writeObjects:@[item]];
 }
@@ -210,8 +198,13 @@ bool macos_write_hdr(NSPasteboard *pb, NSData *png, CGImageRef img) {
 bool macos_hdr_output(void *ctx, const uint8_t *png, size_t length, int32_t mode,
                       const uint32_t *bgra, int32_t width, int32_t height) {
     (void)ctx;
+    static bool warned;
     NSString *message;
-    if (mode == 4) {
+    if (mode == 3) {
+        if (warned) return true;
+        warned = true;
+        message = macos_label("No HDR frame was available. This image will be exported in SDR.");
+    } else if (mode == 4) {
         message = macos_label("Could not encode the HDR image.");
     } else if (!png || !length) {
         return false;
@@ -228,7 +221,7 @@ bool macos_hdr_output(void *ctx, const uint8_t *png, size_t length, int32_t mode
                 macos_cli_saved(url.path);
                 snip_core_set_last_dir(url.URLByDeletingLastPathComponent.path.UTF8String);
             }
-            else if (snip_core_notices_enabled()) macos_command_notice(url.path, nil);
+            else macos_saved("Saved", url.path);
             return true;
         }
         if (!mode && url) [NSFileManager.defaultManager removeItemAtURL:url error:NULL];
@@ -236,31 +229,18 @@ bool macos_hdr_output(void *ctx, const uint8_t *png, size_t length, int32_t mode
     } else {
         return false;
     }
-    if (mode == 2) macos_image_error(message);
-    else export_message(message, mode == 3);
+    export_message(message, mode == 3);
     return mode == 3;
 }
 
 /* Native pin gestures use screen coordinates. A resize never changes the
  * source image used by copy, save, OCR or the editor. */
 @interface SnipPinPanel : NSPanel {
-    CGImageRef _homeImage;
-    NSString *_homeText;
-    NSSize _homeSize;
-    NSRect _homeFrame, _homeExpanded;
-    CGFloat _homeZoom, _homeExpandedZoom, _pageZoom;
-    float _homeFit;
-    recall_anchor _pageAnchor;
     NSRect _zoomFrame;
     NSPoint _zoomAnchor, _zoomRatio;
 }
 @property (nonatomic, assign) NSSize baseSize;
-@property (nonatomic, copy) NSString *originalText;
-@property (nonatomic) NSRect expandedFrame;
-@property (nonatomic) CGFloat expandedZoom;
-@property (nonatomic) recall_id historySerial, sourceSerial;
 @property (nonatomic, assign) CGFloat zoomFactor;
-@property (nonatomic, assign) float initialFit;
 @property (nonatomic, assign) CGImageRef pinImage;
 @property (nonatomic, strong) NSTextField *zoomBadge;
 @property (nonatomic, strong) NSTimer *badgeTimer;
@@ -272,12 +252,10 @@ bool macos_hdr_output(void *ctx, const uint8_t *png, size_t length, int32_t mode
 @property (nonatomic, assign) CGFloat zoomDelta;
 @property (nonatomic, assign) CGFloat opacityDelta;
 - (void)closePin;
-- (void)browseHistory:(int)direction;
 - (void)replaceImage:(CGImageRef)image;
 @end
 
-static CGContextRef pin_bitmap(CGImageRef source, int w, int h);
-static CGImageRef finish_bitmap(CGContextRef dc, CGImageRef source);
+static SnipPinPanel *editingPin;
 static const uint32_t *stitchPixels;
 static snip_size_t stitchSize;
 static NSScreen *editingScreen;
@@ -315,56 +293,6 @@ static void track_pin(macos_display_slot_t *slot) {
     update(nil);
 }
 
-/* History owns one representation per entry. Draw directly into its
- * storage so closing a large pin needs no second floating-point copy. */
-static CGContextRef history_bitmap(void *pixels, int w, int h) {
-    CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceExtendedLinearSRGB);
-    CGContextRef dc = CGBitmapContextCreate(pixels, w, h, 16, (size_t)w * 8, cs,
-        kCGBitmapByteOrder16Little | kCGImageAlphaPremultipliedLast | kCGBitmapFloatComponents);
-    CGColorSpaceRelease(cs);
-    return dc;
-}
-
-/* Only the immutable crop crosses threads. No window, backing layer or
- * capture session is needed when the writer converts it to linear pixels. */
-static bool render_history_hdr(void *source, void *pixels) {
-    CGImageRef image = source;
-    int w = (int)CGImageGetWidth(image), h = (int)CGImageGetHeight(image);
-    CGContextRef dc = history_bitmap(pixels, w, h);
-    if (!dc) return false;
-    CGContextSetBlendMode(dc, kCGBlendModeCopy);
-    macos_draw_srgb(dc, CGRectMake(0, 0, w, h), image);
-    CGContextRelease(dc);
-    return true;
-}
-
-static void release_history_image(void *source) { CGImageRelease(source); }
-
-static bool remember_hdr(recall_info info, CGImageRef image) {
-    if (!macos_has_hdr_pixels(image) || info.text_units ||
-        CGImageGetWidth(image) != (size_t)info.width || CGImageGetHeight(image) != (size_t)info.height) return false;
-    if (@available(macOS 15.0, *)) {
-        if (CGImageGetContentHeadroom(image) <= 1) return false;
-    }
-    info.white = 1;
-    if (recall_source(info, CGImageRetain(image), release_history_image, render_history_hdr)) return true;
-    CGImageRelease(image);
-    return false;
-}
-
-static CGImageRef history_image(const recall_item *item, void *text) {
-    int w = item->info.width, h = item->info.height;
-    if (!item->info.white) {
-        uint32_t *pixels = malloc(recall_bytes(item->info));
-        if (!recall_read(item, pixels, text)) { free(pixels); return NULL; }
-        return macos_take_bgra(pixels, w, h);
-    }
-    CGContextRef dc = history_bitmap(NULL, w, h);
-    if (!dc) return NULL;
-    if (!recall_read(item, CGBitmapContextGetData(dc), NULL)) { CGContextRelease(dc); return NULL; }
-    return finish_bitmap(dc, NULL);
-}
-
 /* Materialize BGRA only for commands that operate on the original pixels. */
 static uint32_t *pin_pixels(CGImageRef image, int w, int h, snip_rect_t box) {
     if (w <= 0 || h <= 0 || (size_t)w > SIZE_MAX / sizeof(uint32_t) / (size_t)h) return NULL;
@@ -378,25 +306,10 @@ static uint32_t *pin_pixels(CGImageRef image, int w, int h, snip_rect_t box) {
         free(pixels);
         return NULL;
     }
-    macos_draw_srgb(dc, CGRectMake(box.left, h - box.bottom, box.right - box.left, box.bottom - box.top), image);
+    CGContextDrawImage(dc, CGRectMake(box.left, h - box.bottom, box.right - box.left, box.bottom - box.top), image);
     CGContextRelease(dc);
     return pixels;
 }
-
-#if SNIP_HAS_OCR
-bool macos_read_image(NSString *path, snip_capture_sink_t sink, void *ctx) {
-    NSImage *source = [[NSImage alloc] initWithContentsOfFile:path];
-    CGImageRef image = [source CGImageForProposedRect:NULL context:nil hints:nil];
-    if (!image) return false;
-    size_t w = CGImageGetWidth(image), h = CGImageGetHeight(image);
-    if (!h || !w || w > 128u * 1024 * 1024 / h) return false;
-    snip_rect_t box = {0,0,(int)w,(int)h};
-    uint32_t *px = pin_pixels(image,(int)w,(int)h,box);
-    bool ok = px && sink(ctx,-1,box,px,NULL,0,SNIP_CAPTURE_COPY,false);
-    free(px);
-    return ok;
-}
-#endif
 
 /* An editor display is built locally, without capturing the desktop. */
 bool macos_pin_capture_begin(void *ctx, snip_display_list_t *list) {
@@ -453,21 +366,11 @@ bool macos_pin_capture_begin(void *ctx, snip_display_list_t *list) {
     list->displays[0] = (snip_display_t){
         .display_id = (int32_t)slot->cg_display_id, .bounds = layout[index],
         .pixel_width = w, .pixel_height = h, .scale_factor = (float)scale,
-        .stride_pixels = w, .native_texture = (void *)image, .pixels_bgra = pixels,
-        .is_hdr = !stitchPixels && macos_has_hdr_pixels(source)
+        .stride_pixels = w, .native_texture = (void *)image, .pixels_bgra = pixels
     };
     list->count = mac->display_count = 1;
     if (macos_overlay_open(mac)) {
-        if (editingPin) {
-            mac->editor_toggle = snip_core_hotkey(SNIP_HOTKEY_TOGGLE);
-            CALayer *bg = (__bridge CALayer *)slot->layers[SNIP_LAYER_BACKGROUND];
-            CALayer *pin = [CALayer layer];
-            pin.frame = CGRectMake(box.left / scale, box.top / scale,
-                                   (box.right - box.left) / scale, (box.bottom - box.top) / scale);
-            macos_layer_image(pin, source);
-            [bg addSublayer:pin];
-            list->displays[0].native_texture = NULL;
-        }
+        if (editingPin) mac->editor_toggle = snip_core_hotkey(SNIP_HOTKEY_TOGGLE);
         return true;
     }
     macos_capture_end(mac);
@@ -523,67 +426,9 @@ void macos_pin_edit_end(void) {
     if (panel && !panel.macContext->pins_hidden) [panel makeKeyAndOrderFront:nil];
 }
 
-static CGImageRef read_recent(const recall_item *item, NSString **source) {
-    uint32_t units = item->info.text_units;
-    NSMutableData *text = units ? [NSMutableData dataWithLength:units * 2] : nil;
-    CGImageRef image = history_image(item, text.mutableBytes);
-    if (image && units) *source = [[NSString alloc] initWithCharacters:text.bytes length:units];
-    return image;
-}
-
-/* A nonactivating pin can be under the pointer while another app has focus.
- * Only reserve Option+arrows for the topmost pin, without a global event tap. */
-static bool pin_keys_enabled;
-static EventHotKeyRef pin_keys[2];
-static unsigned pin_key_token;
-
-static SnipPinPanel *hovered_pin(void) {
-    NSInteger n = [NSWindow windowNumberAtPoint:NSEvent.mouseLocation belowWindowWithWindowNumber:0];
-    NSWindow *window = n > 0 ? [NSApp windowWithWindowNumber:n] : nil;
-    if (![window isKindOfClass:SnipPinPanel.class] || !window.visible || window == editingPin) return nil;
-    return (SnipPinPanel *)window;
-}
-
-static void sync_pin_keys(void) {
-    bool active = pin_keys_enabled && snip_core_history_mode() && !snip_core_prefs_recording_key() && hovered_pin();
-    if (active && !pin_keys[0] && !pin_keys[1]) pin_key_token += 2;
-    for (int i = 0; i < 2; ++i) {
-        if (!active && pin_keys[i]) {
-            UnregisterEventHotKey(pin_keys[i]);
-            pin_keys[i] = NULL;
-        } else if (active && !pin_keys[i]) {
-            EventHotKeyID id = { 'SNPH', pin_key_token + i };
-            if (RegisterEventHotKey(i ? kVK_DownArrow : kVK_UpArrow, optionKey, id,
-                                    GetApplicationEventTarget(), 0, &pin_keys[i]) != noErr) pin_keys[i] = NULL;
-        }
-    }
-}
-
-void macos_pin_keys(bool enabled) {
-    pin_keys_enabled = enabled;
-    sync_pin_keys();
-}
-
-void macos_pin_page(unsigned token) {
-    unsigned i = token - pin_key_token;
-    if (i >= 2 || !pin_keys[i] || snip_core_is_capturing() || macos_dialog_active() || macos_long_active()) return;
-    SnipPinPanel *pin = hovered_pin();
-    if (pin) [pin browseHistory:i ? 1 : -1];
-    else sync_pin_keys();
-}
-
 @interface SnipPinView : NSView
 @end
 @implementation SnipPinView
-- (instancetype)initWithFrame:(NSRect)frame {
-    if ((self = [super initWithFrame:frame])) {
-        NSTrackingAreaOptions options = NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways | NSTrackingInVisibleRect;
-        [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect options:options owner:self userInfo:nil]];
-    }
-    return self;
-}
-- (void)mouseEntered:(NSEvent *)event { (void)event; sync_pin_keys(); }
-- (void)mouseExited:(NSEvent *)event { (void)event; sync_pin_keys(); }
 - (void)resetCursorRects {
     CGFloat w = NSWidth(self.bounds), h = NSHeight(self.bounds);
     CGFloat gx = MIN(8, w / 3), gy = MIN(8, h / 3);
@@ -612,44 +457,37 @@ void macos_pin_page(unsigned token) {
 
 - (void)dealloc {
     if (_pinImage) CGImageRelease(_pinImage);
-    if (_homeImage) CGImageRelease(_homeImage);
 }
 
 - (BOOL)canBecomeKeyWindow { return YES; }
 
 - (void)showBadge:(NSString *)text {
-    if (!snip_core_notices_enabled()) return;
     if (!self.zoomBadge) {
         NSTextField *lbl = [NSTextField labelWithString:@""];
-        lbl.font = [NSFont monospacedDigitSystemFontOfSize:2 * NOTICE_BADGE_PAD weight:NSFontWeightRegular];
-        lbl.textColor = notice_gray(NOTICE_FG);
+        lbl.font = [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightMedium];
+        lbl.textColor = [NSColor whiteColor];
         lbl.drawsBackground = YES;
-        lbl.backgroundColor = notice_gray(NOTICE_BG);
+        lbl.backgroundColor = [NSColor colorWithWhite:0.08 alpha:0.82];
         lbl.alignment = NSTextAlignmentCenter;
         [self.contentView addSubview:lbl];
         self.zoomBadge = lbl;
     }
     self.zoomBadge.stringValue = text;
-    NSSize size = self.zoomBadge.intrinsicContentSize;
-    CGFloat h = size.height + NOTICE_BADGE_PAD;
-    self.zoomBadge.frame = NSMakeRect(0, NSHeight(self.contentView.bounds) - h, size.width + 2 * NOTICE_BADGE_PAD, h);
+    self.zoomBadge.frame = NSMakeRect(0, self.contentView.bounds.size.height - 18, self.zoomBadge.intrinsicContentSize.width + 12, 18);
     self.zoomBadge.hidden = NO;
     [self.badgeTimer invalidate];
     __weak SnipPinPanel *panel = self;
-    self.badgeTimer = [NSTimer scheduledTimerWithTimeInterval:NOTICE_BADGE_MS / 1000.0 repeats:NO block:^(NSTimer *t) {
+    self.badgeTimer = [NSTimer scheduledTimerWithTimeInterval:0.9 repeats:NO block:^(NSTimer *t) {
         (void)t;
         panel.zoomBadge.hidden = YES;
     }];
 }
 
-- (void)zoomTo:(CGFloat)z steps:(int)steps around:(NSPoint)anchor {
+- (void)zoomTo:(CGFloat)z around:(NSPoint)anchor {
     NSRect old = self.frame;
     CGFloat scale = self.backingScaleFactor;
-    int longest = (int)ceil(scale * fmax(self.baseSize.width, self.baseSize.height));
-    if (steps) longest = MAX(longest, (int)MAX(CGImageGetWidth(self.pinImage), CGImageGetHeight(self.pinImage)));
-    self.expandedZoom = 0;
-    self.zoomFactor = snip_core_pin_zoom((float)z, steps, longest, self.initialFit);
-    _pageZoom = self.zoomFactor;
+    CGFloat limit = fmin(16.0, 16000.0 / (scale * fmax(self.baseSize.width, self.baseSize.height)));
+    self.zoomFactor = fmin(limit, fmax(0.05, z));
     CGFloat w = fmax(8.0, round(self.baseSize.width * scale * self.zoomFactor)) / scale;
     CGFloat h = fmax(8.0, round(self.baseSize.height * scale * self.zoomFactor)) / scale;
     /* A reset or corner drag can pivot around a point outside every screen.
@@ -673,7 +511,7 @@ void macos_pin_page(unsigned token) {
 
 - (void)magnifyWithEvent:(NSEvent *)event {
     if (event.magnification != 0)
-        [self zoomTo:self.zoomFactor * (1 + event.magnification) steps:0 around:[self convertPointToScreen:event.locationInWindow]];
+        [self zoomTo:self.zoomFactor * (1 + event.magnification) around:[self convertPointToScreen:event.locationInWindow]];
 }
 
 - (void)scrollWheel:(NSEvent *)event {
@@ -689,36 +527,15 @@ void macos_pin_page(unsigned token) {
         self.alphaValue = fmin(1.0, fmax(0.1, self.alphaValue + steps * 0.1));
         [self showBadge:[NSString stringWithFormat:@"%d%%", (int)llround(self.alphaValue * 100)]];
     } else {
-        [self zoomTo:self.zoomFactor steps:steps
+        int longest = (int)MAX(CGImageGetWidth(self.pinImage), CGImageGetHeight(self.pinImage));
+        [self zoomTo:snip_core_pin_zoom((float)self.zoomFactor, steps, longest)
               around:[self convertPointToScreen:event.locationInWindow]];
     }
 }
 
-- (void)toggleThumbnail {
-    NSRect frame = self.frame;
-    if (self.expandedZoom) {
-        frame = self.expandedFrame;
-        self.zoomFactor = self.expandedZoom;
-        self.expandedZoom = 0;
-    } else {
-        CGFloat edge = MAX(NSWidth(frame), NSHeight(frame));
-        if (edge < 16) return;
-        CGFloat ratio = MIN(0.5, 144 / edge);
-        self.expandedFrame = frame;
-        self.expandedZoom = self.zoomFactor;
-        self.zoomFactor *= ratio;
-        CGFloat w = MAX(8, round(NSWidth(frame) * ratio)), h = MAX(8, round(NSHeight(frame) * ratio));
-        frame = NSMakeRect(round(NSMidX(frame) - w / 2), round(NSMidY(frame) - h / 2), w, h);
-    }
-    _zoomFrame = NSZeroRect;
-    _pageZoom = self.zoomFactor;
-    [self setFrame:reachable_pin(frame) display:YES];
-}
-
 - (void)mouseDown:(NSEvent *)event {
     if (event.clickCount == 2) {
-        if (event.modifierFlags & NSEventModifierFlagShift) [self toggleThumbnail];
-        else [self closePin];
+        [self closePin];
         return;
     }
     [self makeKeyWindow];
@@ -743,7 +560,7 @@ void macos_pin_page(unsigned token) {
     if (!w || !h) return;
     NSPoint pt = [self convertPointToScreen:event.locationInWindow];
     CGFloat z = self.initialZoom + ((pt.x - self.cornerStart.x) * w + (pt.y - self.cornerStart.y) * h) / (w * w + h * h);
-    [self zoomTo:z steps:0 around:self.cornerAnchor];
+    [self zoomTo:z around:self.cornerAnchor];
 }
 
 - (void)mouseUp:(NSEvent *)event {
@@ -752,13 +569,6 @@ void macos_pin_page(unsigned token) {
 }
 
 - (void)replaceImage:(CGImageRef)image {
-    self.expandedZoom = 0;
-    if (_homeImage) CGImageRelease(_homeImage);
-    _homeImage = NULL;
-    _homeText = nil;
-    _pageZoom = 0;
-    _pageAnchor = (recall_anchor){0};
-    self.historySerial = self.sourceSerial = 0;
     BOOL turn = CGImageGetWidth(image) != CGImageGetWidth(self.pinImage);
     CGImageRef previous = self.pinImage;
     self.pinImage = CGImageRetain(image);
@@ -771,36 +581,32 @@ void macos_pin_page(unsigned token) {
                                    NSHeight(old), NSWidth(old));
         [self setFrame:reachable_pin(turned) display:NO];
     }
-    macos_layer_image(self.contentView.layer, image);
+    self.contentView.layer.contents = (__bridge id)image;
     [CATransaction commit];
     CGImageRelease(previous);
 }
 
 - (void)onTransform:(NSMenuItem *)item {
     int w = (int)CGImageGetWidth(self.pinImage), h = (int)CGImageGetHeight(self.pinImage);
-    BOOL turn = item.tag == SNIP_PIN_CW || item.tag == SNIP_PIN_CCW;
-    CGContextRef dc = pin_bitmap(self.pinImage, turn ? h : w, turn ? w : h);
-    if (!dc) return;
-    CGAffineTransform t;
-    switch (item.tag) {
-        case SNIP_PIN_CW: t = CGAffineTransformMake(0, -1, 1, 0, 0, w); break;
-        case SNIP_PIN_CCW: t = CGAffineTransformMake(0, 1, -1, 0, h, 0); break;
-        case SNIP_PIN_FLIP_X: t = CGAffineTransformMake(-1, 0, 0, 1, w, 0); break;
-        case SNIP_PIN_FLIP_Y: t = CGAffineTransformMake(1, 0, 0, -1, 0, h); break;
-        default: CGContextRelease(dc); return;
+    uint32_t *src = pin_pixels(self.pinImage, w, h, (snip_rect_t){0, 0, w, h});
+    if (!src) return;
+    uint32_t *dst = malloc((size_t)w * h * sizeof(*dst));
+    if (snip_core_pin_transform(dst, src, w, h, (uint32_t)item.tag)) {
+        BOOL turn = item.tag == SNIP_PIN_CW || item.tag == SNIP_PIN_CCW;
+        CGImageRef image = macos_take_bgra(dst, turn ? h : w, turn ? w : h);
+        dst = NULL;
+        if (image) {
+            [self replaceImage:image];
+            CGImageRelease(image);
+        }
     }
-    CGContextConcatCTM(dc, t);
-    CGContextSetInterpolationQuality(dc, kCGInterpolationNone);
-    CGContextDrawImage(dc, CGRectMake(0, 0, w, h), self.pinImage);
-    CGImageRef image = finish_bitmap(dc, self.pinImage);
-    if (image) {
-        [self replaceImage:image];
-        CGImageRelease(image);
-    }
+    free(dst);
+    free(src);
 }
 
-- (BOOL)beginPinEdit {
-    if (editingPin || snip_core_is_capturing() || macos_long_active()) return NO;
+- (void)onMenuEdit:(id)sender {
+    (void)sender;
+    if (editingPin || snip_core_is_capturing() || macos_long_active()) return;
     NSScreen *screen = self.screen ?: [NSScreen mainScreen];
     CGFloat scale = screen.backingScaleFactor;
     NSRect bounds = screen.frame, pin = self.frame;
@@ -816,36 +622,22 @@ void macos_pin_page(unsigned token) {
     if (snip_core_pin_edit(editingFrame)) {
         [self orderOut:nil];
         track_pin(&self.macContext->slots[0]);
-        return YES;
-    }
-    macos_pin_edit_end();
-    return NO;
-}
-
-- (void)onMenuEdit:(id)sender {
-    (void)sender;
-    [self beginPinEdit];
+    } else macos_pin_edit_end();
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
     return item.action != @selector(onMenuEdit:) || (!snip_core_is_capturing() && !macos_long_active());
 }
 
-#if SNIP_HAS_OCR
-- (BOOL)recognizePin {
-    int w = (int)CGImageGetWidth(self.pinImage), h = (int)CGImageGetHeight(self.pinImage);
-    uint32_t *src = pin_pixels(self.pinImage, w, h, (snip_rect_t){0, 0, w, h});
-    if (!src) return NO;
-    BOOL ok = snip_core_pin_ocr(src, w, h);
-    free(src);
-    return ok;
-}
-
 - (void)onMenuOCR:(id)sender {
     (void)sender;
-    if (![self recognizePin]) NSBeep();
+    int w = (int)CGImageGetWidth(self.pinImage), h = (int)CGImageGetHeight(self.pinImage);
+    uint32_t *src = pin_pixels(self.pinImage, w, h, (snip_rect_t){0, 0, w, h});
+    if (src) {
+        if (!snip_core_pin_ocr(src, w, h)) NSBeep();
+        free(src);
+    }
 }
-#endif
 
 - (void)onMenuTopAll:(id)sender {
     (void)sender;
@@ -865,13 +657,10 @@ void macos_pin_page(unsigned token) {
     if (*copyKey) copyTitle = [copyTitle stringByAppendingFormat:@"   %s", copyKey];
     if (*saveKey) saveTitle = [saveTitle stringByAppendingFormat:@"   %s", saveKey];
     [menu addItemWithTitle:copyTitle action:@selector(onMenuCopy:) keyEquivalent:@""];
-    if (self.originalText) [menu addItemWithTitle:macos_label("Copy original text") action:@selector(onMenuCopyText:) keyEquivalent:@""];
     [menu addItemWithTitle:saveTitle action:@selector(onMenuSave:) keyEquivalent:@""];
     [menu addItemWithTitle:macos_label("Edit") action:@selector(onMenuEdit:) keyEquivalent:@" "];
-#if SNIP_HAS_OCR
     if (snip_core_settings().ocr_enabled)
         [menu addItemWithTitle:macos_label("Recognize and copy") action:@selector(onMenuOCR:) keyEquivalent:@""];
-#endif
     [menu addItem:[NSMenuItem separatorItem]];
     NSMenuItem *transform = [menu addItemWithTitle:macos_label("Rotate and flip") action:NULL keyEquivalent:@""];
     NSMenu *transforms = [[NSMenu alloc] init];
@@ -913,46 +702,29 @@ void macos_pin_page(unsigned token) {
     snip_core_on_action(SNIP_ACTION_OPEN_SETTINGS);
 }
 
-- (BOOL)copyPinText {
-    BOOL ok = self.originalText && copy_string(NSPasteboard.generalPasteboard, self.originalText);
-    [self showBadge:macos_label(ok ? "Copied" : "Copy failed")];
-    return ok;
-}
-
-- (void)onMenuCopyText:(id)sender {
-    (void)sender;
-    [self copyPinText];
-}
-
-- (BOOL)copyPinImage {
-    BOOL ok = macos_copy_cgimage(self.pinImage, NSPasteboard.generalPasteboard);
-    [self showBadge:macos_label(ok ? "Copied" : "Copy failed")];
-    return ok;
-}
-
 - (void)onMenuCopy:(id)sender {
     (void)sender;
-    [self copyPinImage];
-}
-
-- (BOOL)savePinImage {
-    snip_image_format_t format = SNIP_FORMAT_PNG;
-    NSURL *url = choose_image_url("", snip_core_settings().hdr_output ? NULL : &format);
-    if (!url) return NO;
-    BOOL ok = macos_save_cgimage(self.pinImage, url, format);
-    [self showBadge:macos_label(ok ? "Saved" : "Save failed")];
-    return ok;
+    if (macos_copy_cgimage(self.pinImage, NSPasteboard.generalPasteboard))
+        [self showBadge:macos_label("Copied")];
+    else
+        [self showBadge:macos_label("Copy failed")];
 }
 
 - (void)onMenuSave:(id)sender {
     (void)sender;
-    [self savePinImage];
+    snip_image_format_t format;
+    NSURL *url = choose_image_url("", &format);
+    if (!url) return;
+    if (macos_save_cgimage(self.pinImage, url, format))
+        [self showBadge:macos_label("Saved")];
+    else
+        [self showBadge:macos_label("Save failed")];
 }
 
 - (void)onMenuReset:(id)sender {
     (void)sender;
     _zoomFrame.size.width = 0;
-    [self zoomTo:1 steps:0 around:NSMakePoint(NSMinX(self.frame), NSMaxY(self.frame))];
+    [self zoomTo:1 around:NSMakePoint(NSMinX(self.frame), NSMaxY(self.frame))];
 }
 
 - (void)onMenuTopmost:(id)sender {
@@ -983,26 +755,10 @@ void macos_pin_page(unsigned token) {
 
 - (void)closePin {
     if (editingPin == self) snip_core_cancel_capture();
-    if ((_homeImage || !self.historySerial) && snip_core_history_mode() && !recall_ended) {
-        NSRect b = _homeImage ? _homeFrame : self.frame;
-        CGImageRef image = _homeImage ?: self.pinImage;
-        NSString *caption = _homeImage ? _homeText : self.originalText;
-        int w = (int)CGImageGetWidth(image), h = (int)CGImageGetHeight(image);
-        recall_info info = {w,h,(int)round(NSMinX(b)),(int)round(NSMinY(b)),(int)round(NSWidth(b)),(int)round(NSHeight(b)),(uint32_t)caption.length,0};
-        if (!remember_hdr(info, image) && recall_accept(info)) {
-            uint32_t *px = pin_pixels(image, w, h, (snip_rect_t){0,0,w,h});
-            if (info.text_units) {
-                NSData *text = [caption dataUsingEncoding:NSUTF16LittleEndianStringEncoding];
-                recall_push(info, px, text.bytes);
-                free(px);
-            } else recall_commit(info, px);
-        }
-    }
     [self.badgeTimer invalidate];
     NSMutableArray *pins = (__bridge NSMutableArray *)self.macContext->pin_windows;
     [self close];
     [pins removeObject:self];
-    sync_pin_keys();
     self.macContext->pins_hidden = pins.count != 0;
     for (SnipPinPanel *pin in pins) {
         if (pin == editingPin || pin.visible) {
@@ -1012,108 +768,17 @@ void macos_pin_page(unsigned token) {
     }
 }
 
-/* Transfer ownership of the decoded page to the existing content layer.
- * Keep the ordinary pin's original reference for Escape, never a second panel. */
-- (void)displayPage:(CGImageRef)image text:(NSString *)text frame:(NSRect)frame serial:(recall_id)serial {
-    CGImageRef old = self.pinImage;
-    if (!self.historySerial && serial) {
-        _homeImage = old;
-        _homeText = self.originalText;
-        _homeFrame = self.frame;
-        _homeSize = self.baseSize;
-        _homeZoom = self.zoomFactor;
-        _homeFit = self.initialFit;
-        _homeExpanded = self.expandedFrame;
-        _homeExpandedZoom = self.expandedZoom;
-    } else CGImageRelease(old);
-    self.pinImage = image;
-    self.originalText = text;
-    self.historySerial = serial;
-    _zoomFrame = NSZeroRect;
-    self.zoomDelta = 0;
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    macos_layer_image(self.contentView.layer, image);
-    if (!NSEqualRects(frame, self.frame)) [self setFrame:frame display:NO];
-    [CATransaction commit];
-}
-
-- (void)returnToPin {
-    [self displayPage:_homeImage text:_homeText frame:_homeFrame serial:0];
-    _homeImage = NULL;
-    _homeText = nil;
-    self.baseSize = _homeSize;
-    self.zoomFactor = _homeZoom;
-    self.initialFit = _homeFit;
-    self.expandedFrame = _homeExpanded;
-    self.expandedZoom = _homeExpandedZoom;
-    _pageZoom = 0;
-    _pageAnchor = (recall_anchor){0};
-    [self.badgeTimer invalidate];
-    self.zoomBadge.hidden = YES;
-}
-
-- (void)browseHistory:(int)direction {
-    if (!snip_core_history_mode() || self == editingPin || NSEvent.pressedMouseButtons) return;
-    [self showHistoryIndex:recall_page(self.historySerial, self.sourceSerial, direction)];
-}
-
-- (BOOL)showHistoryIndex:(int)i {
-    if (i >= 0 && self.historySerial != recent[i].serial) {
-        recall_item item = recent[i];
-        NSString *text = nil;
-        CGImageRef image;
-        if (_homeImage && item.serial == self.sourceSerial) {
-            image = CGImageRetain(_homeImage);
-            text = _homeText;
-        } else image = read_recent(&item, &text);
-        if (!image) return NO;
-        NSRect old = self.frame, work = (self.screen ?: NSScreen.mainScreen).visibleFrame;
-        NSPoint mouse = NSEvent.mouseLocation;
-        CGFloat scale = self.backingScaleFactor;
-        NSSize size = NSMakeSize(item.info.width / scale, item.info.height / scale);
-        if (!_pageZoom) _pageZoom = self.zoomFactor;
-        recall_view view = recall_layout(&_pageAnchor,
-            (recall_rect){NSMinX(old), -NSMaxY(old), NSWidth(old), NSHeight(old)},
-            (recall_rect){NSMinX(work), -NSMaxY(work), NSWidth(work), NSHeight(work)},
-            floor(mouse.x), floor(-mouse.y), size.width, size.height, _pageZoom);
-        recall_rect r = view.frame;
-        [self displayPage:image text:text frame:NSMakeRect(r.x, -r.y - r.h, r.w, r.h) serial:item.serial];
-        self.baseSize = size;
-        self.zoomFactor = view.zoom;
-        self.initialFit = fmin(1, fmin(NSWidth(work) / size.width, NSHeight(work) / size.height));
-        self.expandedZoom = 0;
-        if (!self.keyWindow) [self makeKeyWindow];
-    }
-    unsigned count, pos = recall_badge(self.historySerial ?: self.sourceSerial, &count);
-    [self showBadge:[NSString stringWithFormat:@"%u / %u", pos, count]];
-    return YES;
-}
-
 - (BOOL)handleKey:(NSEvent *)event {
     uint32_t mods = SNIP_MOD_NONE;
     if (event.modifierFlags & NSEventModifierFlagShift) mods |= SNIP_MOD_SHIFT;
     if (event.modifierFlags & NSEventModifierFlagControl) mods |= SNIP_MOD_CTRL;
     if (event.modifierFlags & NSEventModifierFlagOption) mods |= SNIP_MOD_ALT;
     if (event.modifierFlags & NSEventModifierFlagCommand) mods |= SNIP_MOD_SUPER;
-    uint32_t key = macos_pref_key(event.keyCode);
-    uint32_t action = snip_core_pin_key(key, mods);
-    int dir = snip_core_history_direction(key, mods);
+    uint32_t action = snip_core_pin_key(macos_pref_key(event.keyCode), mods);
     if (event.keyCode == kVK_Escape) {
-        if (!event.isARepeat) {
-            if (_homeImage) [self returnToPin];
-            else [self closePin];
-        }
+        if (!event.isARepeat) [self closePin];
     } else if (!mods && event.keyCode == kVK_Space && !event.isARepeat) [self onMenuEdit:nil];
-    else if (dir) {
-        [hovered_pin() ?: self browseHistory:dir];
-    }
-    else if (!mods && event.keyCode >= kVK_LeftArrow && event.keyCode <= kVK_UpArrow) {
-        CGFloat step = 1.0 / self.backingScaleFactor;
-        int dx = (event.keyCode == kVK_RightArrow) - (event.keyCode == kVK_LeftArrow);
-        int dy = (event.keyCode == kVK_UpArrow) - (event.keyCode == kVK_DownArrow);
-        [self setFrameOrigin:reachable_pin(NSOffsetRect(self.frame, dx * step, dy * step)).origin];
-    } else if (action == 1) [self onMenuCopy:nil];
+    else if (action == 1) [self onMenuCopy:nil];
     else if (action == 2) [self onMenuSave:nil];
     else if (mods == SNIP_MOD_SUPER && event.keyCode == kVK_ANSI_W) [self closePin];
     else return NO;
@@ -1141,7 +806,7 @@ bool macos_pin_hotkey(snip_hotkey_t key) {
 }
 
 /* Create and display a floating Pin panel from a CGImage at screen point frame. */
-static bool create_pin_from_cgimage(macos_context_t *mac, CGImageRef img, NSRect pt_frame, CGFloat scale, NSScreen *fit_screen, NSString *sourceText) {
+static bool create_pin_from_cgimage(macos_context_t *mac, CGImageRef img, NSRect pt_frame, CGFloat scale, NSScreen *fit_screen) {
     if (img == NULL) return false;
     NSSize original = pt_frame.size;
     CGFloat zoom = 1.0;
@@ -1154,19 +819,12 @@ static bool create_pin_from_cgimage(macos_context_t *mac, CGImageRef img, NSRect
         pt_frame = NSMakeRect(fmax(NSMinX(work), fmin(NSMaxX(work) - w, mouse.x - w * 0.5)),
                               fmax(NSMinY(work), fmin(NSMaxY(work) - h, mouse.y - h * 0.5)), w, h);
     }
-    /* AppKit expands fractional origins to integral window bounds. */
-    pt_frame.origin.x = round(pt_frame.origin.x);
-    pt_frame.origin.y = round(pt_frame.origin.y);
     SnipPinPanel *panel = [[SnipPinPanel alloc]
         initWithContentRect:pt_frame
                   styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
                     backing:NSBackingStoreBuffered
                       defer:NO];
     snip_settings_t prefs = snip_core_settings();
-    /* The default panel transition leaves the old window above the next
-     * page in WindowServer hit tests after close or orderOut. */
-    panel.animationBehavior = NSWindowAnimationBehaviorNone;
-    panel.originalText = sourceText;
     panel.level = prefs.pin_top ? NSFloatingWindowLevel : NSNormalWindowLevel;
     panel.releasedWhenClosed = NO;
     panel.hidesOnDeactivate = NO;
@@ -1174,13 +832,12 @@ static bool create_pin_from_cgimage(macos_context_t *mac, CGImageRef img, NSRect
     panel.hasShadow = prefs.pin_shadow;
     panel.baseSize = original;
     panel.zoomFactor = zoom;
-    panel.initialFit = (float)zoom;
     panel.pinImage = CGImageRetain(img);
     panel.macContext = mac;
 
     NSView *content = [[SnipPinView alloc] initWithFrame:NSMakeRect(0, 0, pt_frame.size.width, pt_frame.size.height)];
     content.wantsLayer = YES;
-    macos_layer_image(content.layer, img);
+    content.layer.contents = (__bridge id)img;
     content.layer.contentsScale = scale;
     content.layer.borderWidth = prefs.pin_border ? 1.0 : 0;
     content.layer.borderColor = [NSColor colorWithRed:0.10 green:0.55 blue:1.0 alpha:0.65].CGColor;
@@ -1193,115 +850,10 @@ static bool create_pin_from_cgimage(macos_context_t *mac, CGImageRef img, NSRect
     [pins addObject:panel];
     mac->pins_hidden = NO;
     [panel makeKeyAndOrderFront:nil];
-    sync_pin_keys();
     return true;
 }
 
 /* Create a floating always-on-top pin window showing the captured BGRA image. */
-static SnipPinPanel *latest_panel(macos_context_t *mac) {
-    return [(__bridge NSArray *)mac->pin_windows lastObject];
-}
-
-static NSScreen *pin_screen(void) {
-    NSPoint mouse = NSEvent.mouseLocation;
-    for (NSScreen *s in NSScreen.screens) if (NSPointInRect(mouse, s.frame)) return s;
-    return NSScreen.mainScreen;
-}
-
-static bool open_recent(macos_context_t *mac, unsigned index, bool restore) {
-    if (!restore) {
-        NSMutableArray<SnipPinPanel *> *pins = (__bridge NSMutableArray *)mac->pin_windows;
-        for (NSUInteger i = pins.count; i-- > 0;) {
-            SnipPinPanel *pin = pins[i];
-            if (!pin.historySerial || !pin.visible || pin == editingPin) continue;
-            if (![pin showHistoryIndex:(int)index]) return false;
-            if (pin != pins.lastObject) {
-                [pins removeObjectAtIndex:i];
-                [pins addObject:pin];
-            }
-            [pin makeKeyAndOrderFront:nil];
-            return true;
-        }
-    }
-    recall_item item = recent[index];
-    recall_info r = item.info;
-    NSScreen *screen = pin_screen();
-    if (!screen) return false;
-    CGFloat scale = screen.backingScaleFactor;
-    NSString *source = nil;
-    CGImageRef img = read_recent(&item, &source);
-    if (!img) return false;
-    NSRect frame = NSMakeRect(r.x, r.y, r.width / scale, r.height / scale);
-    bool ok = create_pin_from_cgimage(mac, img, frame, scale, restore ? nil : screen, source);
-    CGImageRelease(img);
-    if (!ok) return false;
-    SnipPinPanel *panel = latest_panel(mac);
-    if (restore) {
-        panel.zoomFactor = panel.initialFit = (float)(r.view_w / NSWidth(frame));
-        [panel setFrame:reachable_pin(NSMakeRect(r.x,r.y,r.view_w,r.view_h)) display:YES];
-        if (index < recent_count && recent[index].serial == item.serial) recall_drop(index);
-    } else {
-        panel.historySerial = item.serial;
-        unsigned count, pos = recall_badge(item.serial, &count);
-        [panel showBadge:[NSString stringWithFormat:@"%u / %u", pos, count]];
-    }
-    return true;
-}
-
-unsigned macos_history_count(bool pins) {
-    if (!snip_core_history_mode()) return 0;
-    return recall_count(pins);
-}
-
-static CGImageRef current_crop(macos_context_t *mac, int w, int h) {
-    CGImageRef img = mac->output_image;
-    if (!img || mac->output_serial != snip_core_output_serial() ||
-        CGImageGetWidth(img) != (size_t)w || CGImageGetHeight(img) != (size_t)h) return NULL;
-    return img;
-}
-
-bool macos_history(void *ctx, int cmd, const uint32_t *pixels, int w, int h) {
-    int op = cmd & ~REC_OWNED;
-    if (op == REC_ADD || op == REC_ADD_PIN) {
-        if (!pixels) return recall_frame(w, h);
-        SnipPinPanel *pin = op == REC_ADD_PIN ? latest_panel(ctx) : nil;
-        CGImageRef source = pin ? pin.pinImage : current_crop(ctx, w, h);
-        if (pin && (CGImageGetWidth(source) != (size_t)w || CGImageGetHeight(source) != (size_t)h)) return false;
-        bool hdr = remember_hdr((recall_info){.width = w, .height = h}, source);
-        if (hdr && (cmd & REC_OWNED)) free((void *)pixels);
-        bool ok = hdr || recall_command(cmd, pixels, w, h);
-        if (ok && pin) pin.sourceSerial = recent[recent_count - 1].serial;
-        return ok;
-    }
-    if (cmd != REC_RESTORE && cmd != REC_LATEST) return recall_command(cmd, pixels, w, h);
-    int i = recall_find(cmd == REC_RESTORE, 0, -1);
-    return i >= 0 && open_recent(ctx, (unsigned)i, cmd == REC_RESTORE);
-}
-
-bool macos_pin_action(macos_context_t *mac, int cmd) {
-    if (cmd == 7 || cmd == 8) return macos_history(mac, cmd == 7 ? REC_RESTORE : REC_LATEST, NULL, 0, 0);
-    SnipPinPanel *pin = latest_panel(mac);
-    if (!pin || pin == editingPin) return false;
-    switch (cmd) {
-        case 1: return [pin copyPinImage];
-        case 2: return [pin savePinImage];
-        case 3:
-            if (snip_core_is_capturing() || macos_long_active()) return false;
-            return [pin beginPinEdit];
-#if SNIP_HAS_OCR
-        case 4:
-            if (!snip_core_settings().ocr_enabled) return false;
-            return [pin recognizePin];
-#endif
-        case 5: [pin onMenuReset:nil]; break;
-        case 6: [pin closePin]; break;
-        case 9: if (!pin.originalText) return false; return [pin copyPinText];
-        case 10: [pin toggleThumbnail]; break;
-        default: return false;
-    }
-    return true;
-}
-
 bool macos_pin_create(void *ctx,
                       int32_t display_index,
                       snip_rect_t frame,
@@ -1313,114 +865,11 @@ bool macos_pin_create(void *ctx,
                            display_index < 0 || h > frame.bottom - frame.top);
 }
 
-static CGContextRef pin_bitmap(CGImageRef source, int w, int h) {
-    BOOL wide = !source || CGImageGetBitsPerComponent(source) > 8;
-    CGColorSpaceRef space = source ? CGImageGetColorSpace(source) : NULL;
-    CGColorSpaceRef cs = wide ? CGColorSpaceCreateWithName(kCGColorSpaceExtendedLinearSRGB) :
-        space && CGColorSpaceGetModel(space) == kCGColorSpaceModelRGB ? CGColorSpaceRetain(space) :
-        CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    CGBitmapInfo info = wide ? kCGBitmapByteOrder16Little | kCGImageAlphaPremultipliedLast | kCGBitmapFloatComponents :
-                               kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst;
-    CGContextRef dc = CGBitmapContextCreate(NULL, w, h, wide ? 16 : 8, (size_t)w * (wide ? 8 : 4), cs, info);
-    CGColorSpaceRelease(cs);
-    if (dc) CGContextSetBlendMode(dc, kCGBlendModeCopy);
-    return dc;
-}
-
-static CGImageRef finish_bitmap(CGContextRef dc, CGImageRef source) {
-    CGImageRef img = CGBitmapContextCreateImage(dc);
-    CGContextRelease(dc);
-    if (@available(macOS 15.0, *)) {
-        if (img && (!source || CGImageGetContentHeadroom(source) > 1)) {
-            CGImageRef tagged = CGImageCreateCopyWithContentHeadroom(macos_content_headroom(img), img);
-            if (tagged) {
-                CGImageRelease(img);
-                img = tagged;
-            }
-        }
-    }
-    return img;
-}
-
-static bool macos_draw_marks(CGContextRef dc, int index, snip_rect_t frame, int w, int h) {
-    uint32_t *marks = malloc((size_t)w * h * 4);
-    if (!marks || !snip_core_pin_marks(index, frame, marks, w, h)) {
-        free(marks);
-        return false;
-    }
-    CGImageRef overlay = macos_take_bgra(marks, w, h);
-    if (!overlay) return false;
-    CGContextSetBlendMode(dc, kCGBlendModeNormal);
-    CGContextDrawImage(dc, CGRectMake(0, 0, w, h), overlay);
-    CGImageRelease(overlay);
-    return true;
-}
-
-/* A subimage retains its whole display. Keep only the selected rows in
- * the pin and keep the display profile for wide-gamut SDR captures. */
-CGImageRef macos_native_crop(macos_context_t *mac, int index, snip_rect_t frame, int w, int h) {
-    if (index < 0) {
-        if (!snip_core_spanning() || snip_core_hdr_selection(index, frame) <= 0) return NULL;
-        CGContextRef dc = pin_bitmap(NULL, w, h);
-        if (!dc) return NULL;
-        if (!snip_core_render_hdr_pin(index, frame, NULL, CGBitmapContextGetData(dc))) {
-            CGContextRelease(dc);
-            return NULL;
-        }
-        return finish_bitmap(dc, NULL);
-    }
-    if (index >= mac->display_count) return NULL;
-    macos_display_slot_t *slot = &mac->slots[index];
-    CGImageRef source = editingPin ? editingPin.pinImage : slot->captured_image;
-    snip_point_t corners[4];
-    BOOL rotated = !editingPin && snip_core_rotation(index, corners);
-    if (!source || (!rotated && (frame.left < 0 || frame.top < 0 ||
-        frame.right > slot->pixel_width || frame.bottom > slot->pixel_height))) return NULL;
-    if (!editingPin && (w != frame.right - frame.left || h != frame.bottom - frame.top)) return NULL;
-    BOOL plain = snip_core_plain_selection(index, frame);
-    if (plain && (editingPin || (w == slot->pixel_width && h == slot->pixel_height))) return CGImageRetain(source);
-    /* The shared BGRA image already has the right values for ordinary sRGB. */
-    CGColorSpaceRef space = CGImageGetColorSpace(source);
-    CFStringRef name = space ? CGColorSpaceGetName(space) : NULL;
-    if (CGImageGetBitsPerComponent(source) == 8 && name && CFEqual(name, kCGColorSpaceSRGB) &&
-        !(editingPin && snip_core_settings().hdr_output)) return NULL;
-    CGContextRef dc = pin_bitmap(source, w, h);
-    if (!dc) return NULL;
-    CGRect bounds = CGRectMake(0, 0, w, h);
-    if (rotated) {
-        const uint16_t *pixels = macos_hdr_pixels(slot);
-        if (!pixels || !snip_core_render_hdr_pin(index, frame, pixels, CGBitmapContextGetData(dc))) {
-            CGContextRelease(dc);
-            return NULL;
-        }
-    } else {
-        CGImageRef crop = editingPin ? CGImageRetain(source) :
-            CGImageCreateWithImageInRect(source, CGRectMake(frame.left, frame.top, w, h));
-        if (!crop) { CGContextRelease(dc); return NULL; }
-        CGContextDrawImage(dc, bounds, crop);
-        CGImageRelease(crop);
-        if (!plain && !macos_draw_marks(dc, index, frame, w, h)) {
-            CGContextRelease(dc);
-            return NULL;
-        }
-    }
-    return finish_bitmap(dc, source);
-}
-
-CGImageRef macos_selection_image(macos_context_t *mac, int w, int h) {
-    snip_rect_t frame;
-    int index = snip_core_selection_frame(&frame);
-    if (!mac || index < 0 || !editingPin) return NULL;
-    return macos_native_crop(mac, index, frame, w, h);
-}
-
 bool macos_pin_image(macos_context_t *mac, int display_index, snip_rect_t frame, const uint32_t *px,
                      int w, int h, int stride, bool fit) {
     assert(mac != NULL);
-    CGImageRef img = CGImageRetain(current_crop(mac, w, h));
-    if (!img && (!fit || editingPin)) img = macos_native_crop(mac, display_index, frame, w, h);
-    if (!img) img = macos_create_cgimage_from_bgra(px, w, h, stride);
-    if (!img) return false;
+    CGImageRef img = macos_create_cgimage_from_bgra(px, w, h, stride);
+    if (img == NULL) return false;
 
     if (display_index == 0 && editingPin) {
         BOOL same = CGImageGetWidth(editingPin.pinImage) == (size_t)w && CGImageGetHeight(editingPin.pinImage) == (size_t)h;
@@ -1439,7 +888,7 @@ bool macos_pin_image(macos_context_t *mac, int display_index, snip_rect_t frame,
     CGFloat pt_x = screen.frame.origin.x + (CGFloat)frame.left / scale;
     CGFloat pt_y = screen.frame.origin.y + screen.frame.size.height - (CGFloat)frame.bottom / scale;
 
-    bool ok = create_pin_from_cgimage(mac, img, NSMakeRect(pt_x, pt_y, pt_w, pt_h), scale, fit ? screen : nil, nil);
+    bool ok = create_pin_from_cgimage(mac, img, NSMakeRect(pt_x, pt_y, pt_w, pt_h), scale, fit ? screen : nil);
     CGImageRelease(img);
     return ok;
 }
@@ -1484,7 +933,11 @@ static CGImageRef pin_text_card(NSString *text, CGFloat width, CGFloat scale) {
 
 /* Pin clipboard image or clipboard text card centered on the mouse cursor (F3). */
 NSSize macos_pin_source(macos_context_t *mac, NSPasteboard *pb, NSURL *file) {
-    NSScreen *screen = pin_screen();
+    NSPoint mouse = [NSEvent mouseLocation];
+    NSScreen *screen = [NSScreen mainScreen];
+    for (NSScreen *candidate in NSScreen.screens) {
+        if (NSPointInRect(mouse, candidate.frame)) screen = candidate;
+    }
     CGFloat scale = screen.backingScaleFactor > 0 ? screen.backingScaleFactor : 1;
 
     /* Finder supplies file URLs, sometimes alongside a thumbnail. */
@@ -1492,36 +945,13 @@ NSSize macos_pin_source(macos_context_t *mac, NSPasteboard *pb, NSURL *file) {
         NSPasteboardURLReadingFileURLsOnlyKey: @YES,
         NSPasteboardURLReadingContentsConformToTypesKey: @[UTTypeImage.identifier]
     }].firstObject;
-    /* Prefer the original PNG over the compatibility TIFF on the same item. */
-    NSData *png = file ? nil : [pb dataForType:NSPasteboardTypePNG];
-    NSImage *ni = file ? [[NSImage alloc] initWithContentsOfURL:file] : png ? [[NSImage alloc] initWithData:png] : nil;
-    if (!ni && pb) ni = [[NSImage alloc] initWithPasteboard:pb];
+    NSImage *ni = file ? [[NSImage alloc] initWithContentsOfURL:file] : [[NSImage alloc] initWithPasteboard:pb];
     CGImageRef cg = CGImageRetain([ni CGImageForProposedRect:NULL context:nil hints:nil]);
-    /* Decode PQ once before display. Feeding it to the layer directly
-     * introduces another transfer step on every trip through the desktop. */
-    if (@available(macOS 15.0, *)) {
-        if (cg && CGImageGetBitsPerComponent(cg) > 8 && CGImageGetContentHeadroom(cg) > 1 &&
-            CGColorSpaceUsesITUR_2100TF(CGImageGetColorSpace(cg))) {
-            int w = (int)CGImageGetWidth(cg), h = (int)CGImageGetHeight(cg);
-            CGContextRef dc = pin_bitmap(cg, w, h);
-            if (dc) {
-                CGContextDrawImage(dc, CGRectMake(0, 0, w, h), cg);
-                CGImageRef linear = finish_bitmap(dc, cg);
-                if (linear) {
-                    CGImageRelease(cg);
-                    cg = linear;
-                }
-            }
-        }
-    }
-    NSString *original = nil;
-    if (!cg && pb && snip_core_settings().pin_text) {
-        original = [pb stringForType:NSPasteboardTypeString];
-        cg = pin_text_card(original, NSWidth(screen.visibleFrame), scale);
-    }
+    if (!cg && pb && snip_core_settings().pin_text)
+        cg = pin_text_card([pb stringForType:NSPasteboardTypeString], NSWidth(screen.visibleFrame), scale);
     if (!cg) return NSZeroSize;
     NSSize size = NSMakeSize(CGImageGetWidth(cg), CGImageGetHeight(cg));
-    bool ok = screen && create_pin_from_cgimage(mac, cg, NSMakeRect(0, 0, size.width / scale, size.height / scale), scale, screen, original);
+    bool ok = screen && create_pin_from_cgimage(mac, cg, NSMakeRect(0, 0, size.width / scale, size.height / scale), scale, screen);
     CGImageRelease(cg);
     return ok ? size : NSZeroSize;
 }
@@ -1549,163 +979,75 @@ void macos_pin_toggle_all(void *ctx) {
         if (mac->pins_hidden) [p orderOut:nil];
         else [p orderFrontRegardless];
     }
-    sync_pin_keys();
 }
 
 /* Keep delayed notices tied to their own request. */
 static NSPanel *g_notice;
-static unsigned notice_id, notices_paused;
+static unsigned notice_id, panel_notice, notices_paused;
 
-/* The core uses top-down desktop pixels, including mixed-scale displays.
- * Resolve the selection before an asynchronous job closes its overlay. */
-static NSPoint notice_anchor(void) {
-    snip_point_t pt;
-    if (snip_core_selection_center(&pt)) {
-        NSArray<NSScreen *> *screens = NSScreen.screens;
-        snip_rect_t layout[SNIP_MAX_DISPLAYS];
-        int count = macos_desktop_layout(screens, layout);
-        for (int i = 0; i < count; i++) {
-            snip_rect_t r = layout[i];
-            if (pt.x < r.left || pt.x >= r.right || pt.y < r.top || pt.y >= r.bottom) continue;
-            CGFloat scale = screens[i].backingScaleFactor;
-            return NSMakePoint(NSMinX(screens[i].frame) + (pt.x - r.left) / scale,
-                               NSMaxY(screens[i].frame) - (pt.y - r.top) / scale);
-        }
-    }
-    return NSEvent.mouseLocation;
-}
-
-static NSColor *notice_gray(int value) {
-    CGFloat v = value / 255.0;
-    return [NSColor colorWithSRGBRed:v green:v blue:v alpha:1];
-}
-
-static void fade_notice(BOOL entering, void (^done)(void)) {
+static void fade_notice(CGFloat alpha, void (^done)(void)) {
     [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
         context.duration = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion
-            ? 0 : (entering ? NOTICE_IN : NOTICE_OUT) / 1000.0;
-        context.timingFunction = entering
-            ? [CAMediaTimingFunction functionWithControlPoints:1.f/3 :2.f/3 :2.f/3 :1]
-            : [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
-        [[g_notice animator] setAlphaValue:entering ? NOTICE_ALPHA / 255.0 : 0];
+            ? 0 : (alpha ? 0.112 : 0.192);
+        [[g_notice animator] setAlphaValue:alpha];
     } completionHandler:done];
 }
 
-static NSTextField *notice_line(NSString *text, BOOL detail, BOOL path) {
-    NSTextField *label = [NSTextField labelWithString:text];
-    label.font = [NSFont systemFontOfSize:detail ? NOTICE_DETAIL : NOTICE_TITLE];
-    label.textColor = notice_gray(detail ? NOTICE_MUTED : NOTICE_FG);
-    label.alignment = NSTextAlignmentCenter;
-    label.usesSingleLineMode = YES;
-    label.lineBreakMode = path ? NSLineBreakByTruncatingMiddle : NSLineBreakByTruncatingTail;
-    [label sizeToFit];
-    return label;
-}
-
-static void close_notice(void) {
+static void show_notice(NSString *text) {
     [g_notice close];
     g_notice = nil;
-}
-
-static void render_notice(NSPoint at, NSString *text, NSString *detail, BOOL corner) {
-    close_notice();
-    if (!text.length) return;
+    if (!text || notices_paused) return;
+    /* Resolve both colors together. A layer CGColor can otherwise be frozen
+     * in the caller's appearance while the label follows the system. */
+    BOOL dark = snip_core_is_dark_theme();
+    NSTextField *label = [NSTextField labelWithString:text];
+    label.textColor = [NSColor colorWithWhite:dark ? 0.94 : 0.12 alpha:1];
+    label.usesSingleLineMode = YES;
+    label.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    [label sizeToFit];
     NSScreen *screen = NSScreen.mainScreen;
     for (NSScreen *candidate in NSScreen.screens)
-        if (NSMouseInRect(at, candidate.frame, NO)) { screen = candidate; break; }
+        if (NSPointInRect(NSEvent.mouseLocation, candidate.frame)) { screen = candidate; break; }
     NSRect work = screen.visibleFrame;
-    if (NSIsEmptyRect(work)) return;
-    NSTextField *title = notice_line(text, NO, NO);
-    NSTextField *body = nil;
-    BOOL path = corner && detail.isAbsolutePath;
-    if (detail.length) {
-        if (!path && detail.length >= NOTICE_UNITS) {
-            NSRange end = [detail rangeOfComposedCharacterSequenceAtIndex:NOTICE_UNITS - 1];
-            detail = [detail substringToIndex:end.location];
-        }
-        detail = [[detail componentsSeparatedByCharactersInSet:NSCharacterSet.controlCharacterSet] componentsJoinedByString:@" "];
-        if (detail.length) body = notice_line(detail, YES, path);
-    }
-    snip_size_t a = {ceil(NSWidth(title.frame)), ceil(NSHeight(title.frame))};
-    snip_size_t b = {ceil(NSWidth(body.frame)), ceil(NSHeight(body.frame))};
-    notice_box box = notice_layout((snip_rect_t){0, 0, NSWidth(work), NSHeight(work)},
-        (snip_point_t){at.x - NSMinX(work), NSMaxY(work) - at.y}, 96, a, b, corner);
-    NSRect frame = NSMakeRect(NSMinX(work) + box.x, NSMaxY(work) - box.y - box.h, box.w, box.h);
+    CGFloat limit = MIN(540, MAX(1, NSWidth(work) - 56));
+    if (NSWidth(label.frame) > limit) [label setFrameSize:NSMakeSize(limit, NSHeight(label.frame))];
+    NSRect frame = NSMakeRect(round(NSMidX(work) - NSWidth(label.frame) / 2) - 14, NSMaxY(work) - 60,
+                              NSWidth(label.frame) + 28, NSHeight(label.frame) + 16);
     g_notice = [[NSPanel alloc] initWithContentRect:frame
         styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
         backing:NSBackingStoreBuffered defer:NO];
     g_notice.level = macos_dialog_active() ? NSNormalWindowLevel : NSStatusWindowLevel + 1;
+    g_notice.appearance = [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
     g_notice.animationBehavior = NSWindowAnimationBehaviorNone;
     g_notice.ignoresMouseEvents = YES;
     g_notice.hidesOnDeactivate = NO;
-    g_notice.hasShadow = NO;
     g_notice.opaque = NO;
     g_notice.backgroundColor = NSColor.clearColor;
-    NSView *view = g_notice.contentView;
-    view.wantsLayer = YES;
-    view.layer.backgroundColor = notice_gray(NOTICE_BG).CGColor;
-    view.layer.cornerRadius = box.pad / 2;
-    int inset = box.pad / 2, width = MAX(1, box.w - 2 * inset);
-    title.frame = NSMakeRect(inset, box.h - inset - a.height, width, a.height);
-    [view addSubview:title];
-    if (body) {
-        /* Middle truncation alone can remove the start of the filename. */
-        if (path && b.width > width) {
-            NSString *name = detail.lastPathComponent;
-            NSString *folder = detail.stringByDeletingLastPathComponent.lastPathComponent;
-            body.stringValue = [NSString stringWithFormat:@"…/%@/%@", folder, name];
-            if (body.intrinsicContentSize.width > width)
-                body.stringValue = [@"…/" stringByAppendingString:name];
-        }
-        body.frame = NSMakeRect(inset, box.h - box.body_top - b.height, width, b.height);
-        [view addSubview:body];
-    }
+    NSBox *box = [[NSBox alloc] initWithFrame:g_notice.contentView.bounds];
+    box.boxType = NSBoxCustom;
+    box.titlePosition = NSNoTitle;
+    box.borderWidth = 0;
+    box.cornerRadius = 9;
+    box.contentViewMargins = NSZeroSize;
+    box.fillColor = [NSColor colorWithWhite:dark ? 0.17 : 0.97 alpha:1];
+    g_notice.contentView = box;
+    [label setFrameOrigin:NSMakePoint(14, 8)];
+    [box.contentView addSubview:label];
     g_notice.alphaValue = 0;
     [g_notice orderFrontRegardless];
-    fade_notice(YES, nil);
-}
-
-static void timed_notice(NSPoint at, NSString *message, NSString *detail, notice_style style) {
-    unsigned token = ++notice_id;
-    render_notice(at, message, detail, style.corner);
-    if (!g_notice || !style.ms) return;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, style.ms * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        if (token == notice_id && g_notice) fade_notice(NO, ^{
-            if (token == notice_id) close_notice();
-        });
-    });
-}
-
-static void notice_at(NSPoint at, NSString *message, NSString *detail, notice_style style) {
-    if (!notices_paused) timed_notice(at, message, detail, style);
-}
-
-void macos_command_notice(NSString *path, NSString *text) {
-    notice_at(notice_anchor(), macos_label(path ? "Saved" : "Copied"), path ?: text,
-              path ? notice_save(true) : notice_copy(true));
-}
-
-void macos_image_error(NSString *message) {
-    notice_at(notice_anchor(), message, nil, (notice_style){false, NOTICE_IMAGE_ERROR_MS});
+    fade_notice(1, nil);
 }
 
 void macos_notice(NSString *message) {
-    notice_at(notice_anchor(), message, nil, (notice_style){false, 2000});
+    unsigned token = ++notice_id;
+    show_notice(message);
+    if (!g_notice) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        if (token == notice_id && g_notice) fade_notice(0, ^{
+            if (token == notice_id) show_notice(nil);
+        });
+    });
 }
-
-#if SNIP_HAS_RECORD
-void macos_record_notice(NSScreen *screen, NSString *message, NSString *path, BOOL warning) {
-    NSRect frame = screen.frame;
-    notice_at(NSMakePoint(NSMidX(frame), NSMidY(frame)), message, path, notice_record(warning));
-}
-#endif
-
-#if SNIP_HAS_MCP
-void macos_mcp_notice(NSString *caller) {
-    // Keep client activity visible even while recording.
-    timed_notice(notice_anchor(), macos_label("MCP request"), caller, notice_mcp());
-}
-#endif
 
 /* A recording can outlive several nested captures. Clear a visible toast
  * and invalidate pending recognition notices before asking for pixels. */
@@ -1715,7 +1057,7 @@ void macos_pause_notices(BOOL pause) {
         notice_id++;
         if (g_notice) {
             [g_notice orderOut:nil];
-            close_notice();
+            show_notice(nil);
             [CATransaction flush];
         }
     } else {
@@ -1724,8 +1066,13 @@ void macos_pause_notices(BOOL pause) {
     }
 }
 
-#if SNIP_HAS_OCR
-static unsigned panel_notice;
+static NSString *ocr_hint(int state) {
+    switch (state) {
+        case 1: return nil;
+        case 2: return macos_label("Downloading OCR…");
+        default: return macos_label("Install OCR in Preferences under Text Recognition.");
+    }
+}
 
 /* Copy the frame before returning to the overlay. Always deliver a callback
  * for an accepted request, even when its selection has since moved. */
@@ -1738,36 +1085,31 @@ bool macos_ocr_recognize_async(void *ctx,
                                void *user_data) {
     if (!callback) return false;
     BOOL follows = snip_core_ocr_pending();
-    BOOL notify = ctx && snip_core_notices_enabled();
-    NSPoint at = notify ? notice_anchor() : NSZeroPoint;
-    unsigned job = notify ? ++notice_id : 0;
-    if (notify) {
-        if (follows) panel_notice = job;
-        close_notice();
+    NSString *hint = ocr_hint(macos_ocr_refresh());
+    if (hint) {
+        /* The live selection displays the same hint inside its result panel. */
+        if (ctx && !follows) macos_notice(hint);
+        return false;
     }
-    unsigned engine = snip_core_ocr_options().engine;
+    unsigned job = ++notice_id;
+    if (follows) panel_notice = job;
+    show_notice(nil);
     bool queued = macos_ocr_request(px, w, h, stride, ^(NSData *text) {
         unsigned copies = text_copies, attempts = copy_attempts;
         callback(text.length ? text.bytes : "", text.length, text.length != 0, user_data);
-        if (!notify || job != notice_id) return;
+        if (!ctx || job != notice_id) return;
         NSString *message = nil;
-        if (!text) message = macos_label(engine == SNIP_OCR_UMI ? "Check the Umi-OCR service" :
-                                           engine >= SNIP_OCR_SPACE ? "Check the OCR service and API key" :
-                                           "Text recognition failed.");
+        if (!text) message = macos_label("Text recognition failed.");
         else if (!follows && !text.length) message = macos_label("No text recognized");
-        else if (attempts != copy_attempts) {
-            BOOL ok = copies != text_copies;
-            NSString *preview = ok ? [[NSString alloc] initWithData:text encoding:NSUTF8StringEncoding] : nil;
-            notice_at(at, macos_label(ok ? "Copied" : "Copy failed"), preview, notice_copy(ok));
-            return;
-        }
-        notice_at(at, message, nil, (notice_style){false, 2200});
+        else if (copies != text_copies) message = macos_label("Text copied");
+        else if (attempts != copy_attempts) message = macos_label("Copy failed");
+        macos_notice(message);
     });
-    if (notify && queued) {
+    if (ctx && queued) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 180 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-            if (job == notice_id && !notices_paused) render_notice(at, macos_label("Recognizing text…"), nil, NO);
+            if (job == notice_id) show_notice(macos_label("Recognizing text…"));
         });
-    } else if (notify) macos_notice(macos_label("Text recognition failed."));
+    } else if (ctx) macos_notice(macos_label("Text recognition failed."));
     return queued;
 }
 
@@ -1776,7 +1118,6 @@ bool macos_ocr_recognize_async(void *ctx,
     NSInteger _mode;
 }
 @property (nonatomic) BOOL followsSelection;
-@property (nonatomic) NSPoint copyAnchor;
 @property (nonatomic, strong) NSTextView *textView;
 @property (nonatomic, copy) NSString *otherText;
 @end
@@ -1849,13 +1190,12 @@ void macos_ocr_set_dialog(BOOL presenting) {
     (void)sender;
     NSString *s = self.textView.string;
     if (!self.textView.editable || !s.length) return;
-    NSPoint at = self.copyAnchor;
-    BOOL ok = copy_string(NSPasteboard.generalPasteboard, s);
-    if (ok) {
+    if (!copy_string(NSPasteboard.generalPasteboard, s)) macos_notice(macos_label("Copy failed"));
+    else {
         if (self.followsSelection) snip_core_ocr_copied();
         else [self close];
+        macos_notice(macos_label("Text copied"));
     }
-    notice_at(at, macos_label(ok ? "Copied" : "Copy failed"), ok ? s : nil, notice_copy(ok));
 }
 @end
 
@@ -1872,7 +1212,7 @@ void macos_ocr_panel(void *ctx, int32_t display, snip_rect_t region, const char 
     macos_context_t *mac = ctx;
     if (display >= 0 && (!mac || display >= mac->display_count)) return;
     NSString *str = text_len ? [[NSString alloc] initWithBytes:text_utf8 length:text_len encoding:NSUTF8StringEncoding] :
-        macos_label("No text recognized");
+        ocr_hint(macos_ocr_refresh()) ?: macos_label("No text recognized");
     if (str == nil) return;
 
     BOOL tabular = text_len && memchr(text_utf8, '\t', text_len);
@@ -1902,7 +1242,6 @@ void macos_ocr_panel(void *ctx, int32_t display, snip_rect_t region, const char 
     panel.title = macos_label("Text Recognition");
     panel.releasedWhenClosed = NO;
     panel.followsSelection = display >= 0;
-    if (display < 0) panel.copyAnchor = notice_anchor();
     panel.level = NSFloatingWindowLevel;
     panel.contentMinSize = NSMakeSize(356, 150);
     panel.hidesOnDeactivate = NO;
@@ -1982,7 +1321,6 @@ void macos_ocr_panel(void *ctx, int32_t display, snip_rect_t region, const char 
     CGFloat scale = MAX(slot->scale_factor, 1);
     NSRect box = NSMakeRect(NSMinX(frame) + region.left / scale, NSMaxY(frame) - region.bottom / scale,
                             (region.right - region.left) / scale, (region.bottom - region.top) / scale);
-    panel.copyAnchor = NSMakePoint(NSMidX(box), NSMidY(box));
     CGFloat room = MAX(NSMinX(box) - NSMinX(work), NSMaxX(work) - NSMaxX(box)) - 12;
     if (room >= panel.contentMinSize.width && room < NSWidth(panel.frame))
         [panel setContentSize:NSMakeSize(room, NSHeight(root.bounds))];
@@ -2006,7 +1344,6 @@ void macos_ocr_panel(void *ctx, int32_t display, snip_rect_t region, const char 
 void macos_ocr_show_result(void *ctx, const char *text, size_t len) {
     macos_ocr_panel(ctx, -1, (snip_rect_t){0}, text, len);
 }
-#endif
 
 /* Feed only changed ScreenCaptureKit frames. The optional auto scroll timer
  * drives wheel events, never screen reads. */
@@ -2119,7 +1456,7 @@ static NSPanel *long_panel(NSRect rect) {
 /* Never move the pointer or scroll a different window after a task switch. */
 - (void)scrollStep:(NSTimer *)timer {
     (void)timer;
-    NSPoint p = NSMakePoint(NSMidX(_area), NSMinY(_area) + NSHeight(_area) / 3);
+    NSPoint p = NSMakePoint(NSMidX(_area), NSMidY(_area));
     pid_t active = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
     if (_bar.partial) return;
     _misses = _lastPosition == _bar.position ? _misses + 1 : 0;
@@ -2244,9 +1581,7 @@ static BOOL edit_stitch(macos_context_t *mac, NSScreen *screen, int32_t display)
     _scratch = NULL;
     snip_core_stitch_cancel();
     g_long = nil;
-#if SNIP_HAS_RECORD
     if (macos_pause_shortcut) macos_pause_shortcut(true);
-#endif
 }
 
 - (NSCursor *)barCursorAt:(NSPoint)p {
@@ -2402,7 +1737,7 @@ static BOOL edit_stitch(macos_context_t *mac, NSScreen *screen, int32_t display)
     if (!_stream) snip_core_stitch_detach();
     snip_long_bar_t old = _bar;
     snip_core_stitch_bar(&_bar, -1, -1, NULL);
-    if (_wheel && (_bar.lost || _bar.full || (_started && _lastPosition < 0 && old.rows != _bar.rows))) [self stopAuto];
+    if (_wheel && (_bar.lost || _bar.full)) [self stopAuto];
     if (_bar.full) [self stopStream];
     if (!_started || _bar.position != old.position || _bar.rows != old.rows || _bar.paint_revision != old.paint_revision) [self refreshPreview];
     if (!_started || _bar.rows != old.rows || _bar.lost != old.lost || _bar.full != old.full || _bar.partial != old.partial) self.needsDisplay = YES;
@@ -2426,8 +1761,10 @@ static BOOL edit_stitch(macos_context_t *mac, NSScreen *screen, int32_t display)
     if (_busy) return;
     _busy = YES;
     [self hotkeys:NO];
-    notice_at(notice_anchor(), macos_label("Scrolling capture stopped"),
-        _started ? macos_label("You can still copy or save the captured image.") : error.localizedDescription, (notice_style){false, 4000});
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = macos_label("Scrolling capture stopped");
+    alert.informativeText = _started ? macos_label("You can still copy or save the captured image.") : error.localizedDescription ?: @"";
+    macos_run_dialog(alert);
     if (self != g_long) return;
     _busy = NO;
     if (_started) [self hotkeys:YES];
@@ -2456,7 +1793,7 @@ static BOOL edit_stitch(macos_context_t *mac, NSScreen *screen, int32_t display)
         [self streamFailed:error];
         return;
     }
-    NSPoint p = NSMakePoint(NSMidX(_area), NSMinY(_area) + NSHeight(_area) / 3);
+    NSPoint p = NSMakePoint(NSMidX(_area), NSMidY(_area));
     _windowID = [NSWindow windowNumberAtPoint:p belowWindowWithWindowNumber:0];
     for (SCWindow *window in content.windows) {
         if (window.windowID != _windowID || window.windowLayer != 0) continue;
@@ -2520,9 +1857,7 @@ void macos_long_cancel(void) {
 }
 
 void macos_media_display_changed(void) {
-#if SNIP_HAS_RECORD
     macos_record_display_changed();
-#endif
     [g_long displayChanged];
 }
 
@@ -2530,9 +1865,7 @@ bool macos_long_capture_start(void *ctx, int32_t display_index, snip_rect_t regi
     NSScreen *screen = macos_capture_screen(ctx, display_index);
     if (g_long || !screen || region.right - region.left < 16 || region.bottom - region.top < 16) return false;
     g_long = [[SnipLongCaptureView alloc] initWithFrame:NSZeroRect];
-#if SNIP_HAS_RECORD
     if (macos_pause_shortcut) macos_pause_shortcut(false);
-#endif
     g_long.macContext = ctx;
     [g_long begin:screen display:display_index region:region];
     return g_long != nil;
@@ -2567,12 +1900,6 @@ static double prefs_now_ms(void) {
     self.field.stringValue = [NSString stringWithUTF8String:snip_core_prefs_field_text()];
 }
 
-- (void)fieldNotice:(NSString *)message duration:(unsigned)ms {
-    NSRect r = [self.window convertRectToScreen:[self.field convertRect:self.field.bounds toView:nil]];
-    NSPoint at = NSMakePoint(NSMaxX(r), NSMaxY(r) + NSHeight(r) * 2);
-    notice_at(self.field ? at : NSEvent.mouseLocation, message, nil, (notice_style){false, ms});
-}
-
 - (void)setDirectory:(NSString *)path recording:(BOOL)recording {
     const char *utf8 = path.UTF8String;
     BOOL directory = NO;
@@ -2581,25 +1908,17 @@ static double prefs_now_ms(void) {
         [NSFileManager.defaultManager fileExistsAtPath:path isDirectory:&directory] && directory;
     else if (recording) valid = NO;
     if (!valid) {
-        [self fieldNotice:macos_label("Enter the full path of an existing folder.") duration:1800];
+        macos_notice(macos_label("Enter the full path of an existing folder."));
         return;
     }
     BOOL saved = snip_core_set_output_dir(recording, utf8);
     if (saved) [self resetField];
-    [self fieldNotice:macos_label(saved ? "Saved" : "Save failed") duration:saved ? 1200 : 1800];
+    macos_notice(macos_label(saved ? "Saved" : "Save failed"));
 }
 
 - (void)applyField {
     if (!self.field || self.field.tag != snip_core_prefs_field()) return;
     NSString *text = self.field.stringValue;
-#if SNIP_HAS_OCR
-    if (self.field.tag == SNIP_FIELD_SPACE || self.field.tag == SNIP_FIELD_VISION) {
-        BOOL ok = macos_ocr_key_store((unsigned)self.field.tag, text);
-        self.field.stringValue = @"";
-        [self fieldNotice:macos_label(ok ? "Saved" : "Save failed") duration:1600];
-        return;
-    }
-#endif
     if (self.field.tag != SNIP_FIELD_APPS) {
         text = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
         if (text.length >= 2 && (([text hasPrefix:@"\""] && [text hasSuffix:@"\""]) ||
@@ -2629,7 +1948,7 @@ static double prefs_now_ms(void) {
     if (textView.hasMarkedText || (command != @selector(cancelOperation:) && command != @selector(insertNewline:))) return NO;
     if (![self.window makeFirstResponder:self]) return NO;
     if (command == @selector(cancelOperation:)) [self resetField];
-    else if (![self.field isKindOfClass:NSSecureTextField.class]) [self applyField];
+    else [self applyField];
     return YES;
 }
 
@@ -2674,7 +1993,7 @@ static double prefs_now_ms(void) {
     uint32_t language = snip_core_language();
     BOOL relabel = self.language != language;
     if (relabel) {
-        self.window.title = macos_label("sniplite Preferences");
+        self.window.title = macos_label("Klyp Preferences");
         self.language = language;
     }
     NSAppearanceName name = is_dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua;
@@ -2682,9 +2001,8 @@ static double prefs_now_ms(void) {
 
     snip_rect_t dirty = {0, 0, pw, ph};
     bool animating = snip_core_prefs_render(self.pixelBuf, pw, ph, (float)scale, prefs_now_ms(), pulse ? &dirty : NULL);
-    /* Reuse the patch layer for the active control or download meter.
-     * Commit the settled control before moving the patch to a new row. */
-    if (pulse && !animating && self.rippleTimer) dirty = (snip_rect_t){0, 0, pw, ph};
+    /* Upload only the active control during a ripple. A full Retina canvas
+     * would otherwise cost over 6 MiB per tick for a single checkbox. */
     int w = dirty.right - dirty.left, h = dirty.bottom - dirty.top;
     if (w > 0 && h > 0) {
         const uint32_t *pixels = self.pixelBuf + dirty.top * pw + dirty.left;
@@ -2749,15 +2067,8 @@ static double prefs_now_ms(void) {
         self.field = nil;
         return;
     }
-    BOOL password = SNIP_HAS_OCR && (setting == SNIP_FIELD_SPACE || setting == SNIP_FIELD_VISION);
-    if (self.field && self.field.tag != setting && (password || [self.field isKindOfClass:NSSecureTextField.class])) {
-        if (self.field.currentEditor) [self.window makeFirstResponder:self];
-        self.field.stringValue = @"";
-        [self.field removeFromSuperview];
-        self.field = nil;
-    }
     if (!self.field) {
-        self.field = password ? [NSSecureTextField new] : [NSTextField new];
+        self.field = [NSTextField new];
         self.field.bordered = NO;
         self.field.drawsBackground = NO;
         self.field.usesSingleLineMode = YES;
@@ -2787,7 +2098,7 @@ static double prefs_now_ms(void) {
     char cfg_path[1024];
     switch (act) {
         case 1:
-            [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"https://github.com/MrTangLuyao/sniplite"]];
+            [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"https://github.com/ultronxcore-art/Klyp"]];
             break;
         case 2:
             if (macos_config_path(self.macContext, cfg_path, sizeof(cfg_path)) > 0) {
@@ -2827,31 +2138,13 @@ static double prefs_now_ms(void) {
             }
             break;
         }
-#if SNIP_HAS_UPDATE
         case 8:
         case 12:
             macos_update_start(self.macContext, act == 12);
             break;
-#endif
         case 13:
-            [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"https://github.com/MrTangLuyao/sniplite/releases/latest"]];
+            [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"https://github.com/ultronxcore-art/Klyp/releases/latest"]];
             break;
-#if SNIP_HAS_OCR
-        case 32:
-            if (self.field && self.field.tag == snip_core_prefs_field()) {
-                BOOL ok = macos_ocr_key_store((unsigned)self.field.tag, nil);
-                self.field.stringValue = @"";
-                [self fieldNotice:macos_label(ok ? "Saved" : "Save failed") duration:1600];
-            }
-            break;
-#endif
-#if SNIP_HAS_MCP
-        case 28: {
-            BOOL ok = macos_mcp_copy_config();
-            notice_at(notice_anchor(), macos_label(ok ? "Copied" : "Copy failed"), nil, notice_copy(ok));
-            break;
-        }
-#endif
         case 16:
             [self applyField];
             break;
@@ -3006,35 +2299,6 @@ void macos_prefs_function_key(uint32_t key, uint32_t modifiers) {
         [g_prefs_view renderFrame];
     }
 }
-
-#if SNIP_HAS_OCR || SNIP_HAS_UPDATE
-/* Sample the existing file task only while it runs. A retry replaces the
- * old clock, and updating the meter never rescans the OCR directory. */
-void macos_download(NSURLSessionDownloadTask *task, unsigned kind, uint32_t size) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        static NSTimer *clocks[2];
-        unsigned slot = kind == SNIP_DOWNLOAD_UPDATE;
-        [clocks[slot] invalidate];
-        NSTimer *timer = [NSTimer timerWithTimeInterval:0.15 repeats:YES block:^(NSTimer *tick) {
-            int64_t received = task.countOfBytesReceived;
-            int64_t total = size ? size : task.countOfBytesExpectedToReceive;
-            uint32_t bytes = received > 0 ? MIN(received, UINT32_MAX) : 0;
-            uint32_t expected = total > 0 && total <= UINT32_MAX ? (uint32_t)total : 0;
-            if (snip_core_download_progress(kind, bytes, expected) && g_prefs_win.visible && !g_prefs_win.miniaturized)
-                [g_prefs_view renderFrame:g_prefs_view.rippleTimer == nil];
-            if (task.state == NSURLSessionTaskStateCompleted) {
-                [tick invalidate];
-                clocks[slot] = nil;
-            }
-        }];
-        clocks[slot] = timer;
-        timer.tolerance = 0.03;
-        [NSRunLoop.mainRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
-        [task resume];
-        [timer fire];
-    });
-}
-#endif
 
 void macos_preferences_refresh(void) {
     bool had_ocr = snip_core_settings().ocr_enabled;

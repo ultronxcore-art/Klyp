@@ -10,10 +10,6 @@ pub const MAX_DISPLAYS = 16;
 pub const MAX_SNAP_RECTS = 64;
 pub const PALETTE_SIZE = 8;
 
-pub const HistoryCommand = enum(i32) { add, shutdown, clear, settings, restore, latest, available, startup, add_pin };
-// On success the host owns the supplied C allocation and releases it with free.
-pub const history_owned: i32 = 256;
-
 // Integer 2D point in physical display pixels.
 pub const Point = extern struct {
     x: i32 = 0,
@@ -115,8 +111,6 @@ pub const Display = extern struct {
     // Optional top-down linear scRGB, RGBA binary16, 1.0 = 80 nits.
     hdr_rgba16f: ?[*]const u16 = null,
     hdr_stride_pixels: i32 = 0,
-    hdr_white: f32 = 0,
-    retained_layers: bool = false,
 };
 
 // Snapshot of active displays for a capture session.
@@ -128,38 +122,36 @@ pub const DisplayList = extern struct {
     // Unscaled BGRA for a zoomed pin, valid until capture_end.
     pin_pixels: ?[*]const u32 = null,
     pin_size: Size = .{},
-    pin_hdr: ?[*]const u16 = null,
 };
 
 // Semantic roles of retained compositor layers.
 pub const LayerKind = enum(c_int) {
     background = 0,
-    canvas = 1,
-    drag = 2,
-    dim_top = 3,
-    dim_bottom = 4,
-    dim_left = 5,
-    dim_right = 6,
-    frame_top = 7,
-    frame_bottom = 8,
-    frame_left = 9,
-    frame_right = 10,
-    handles = 11,
-    handle_top = 12,
-    handle_tr = 13,
-    handle_left = 14,
-    handle_right = 15,
-    handle_bl = 16,
-    handle_bottom = 17,
-    handle_br = 18,
-    toolbar = 19,
-    propbar = 20,
-    magnifier = 21,
-    size_badge = 22,
-    tooltip = 23,
-    direction = 24,
-    popup = 25,
-    count = 26,
+    dim_top = 1,
+    dim_bottom = 2,
+    dim_left = 3,
+    dim_right = 4,
+    canvas = 5,
+    frame_top = 6,
+    frame_bottom = 7,
+    frame_left = 8,
+    frame_right = 9,
+    handles = 10,
+    handle_top = 11,
+    handle_tr = 12,
+    handle_left = 13,
+    handle_right = 14,
+    handle_bl = 15,
+    handle_bottom = 16,
+    handle_br = 17,
+    toolbar = 18,
+    propbar = 19,
+    magnifier = 20,
+    size_badge = 21,
+    tooltip = 22,
+    direction = 23,
+    popup = 24,
+    count = 25,
 };
 
 pub const LayerHandle = u64;
@@ -466,18 +458,16 @@ pub const Platform = extern struct {
     save_panel: ?*const fn (ctx: ?*anyopaque, opening: bool) callconv(.c) void = null,
     nudge_cursor: ?*const fn (ctx: ?*anyopaque, display: i32, dx: i32, dy: i32) callconv(.c) void = null,
     record_state: ?*const fn () callconv(.c) c_int = null,
-    record_command: ?*const fn (stop: bool) callconv(.c) void = null,
     pin_move_editor: ?*const fn (ctx: ?*anyopaque, dx: i32, dy: i32) callconv(.c) bool = null,
 
     capture_read: ?*const fn (ctx: ?*anyopaque, display: i32, rect: Rect, pixels: [*]u32) callconv(.c) bool = null,
 
     pin_clipboard: ?*const fn (ctx: ?*anyopaque, notify_failure: bool) callconv(.c) void = null,
-    history: ?*const fn (ctx: ?*anyopaque, cmd: i32, pixels: ?[*]const u32, w: i32, h: i32) callconv(.c) bool = null,
     pin_close_all: ?*const fn (ctx: ?*anyopaque) callconv(.c) void = null,
     quick_save: ?*const fn (window_only: bool) callconv(.c) void = null,
 
     pub fn can_record(self: *const Platform) bool {
-        if (!@import("features").record or self.record_start == null) return false;
+        if (self.record_start == null) return false;
         return if (self.record_state) |state| state() == 0 else true;
     }
 };

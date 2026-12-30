@@ -1,5 +1,5 @@
-; Releases before 1.7.3 had no ARP entry. Verify both installed files
-; even when the user has removed the Start menu shortcut.
+; 1.x before 1.7.3 had no ARP entry. Check both files as well as the
+; Start menu shortcut. Never take the installation path on trust.
 !macro VerifyOld name
     ClearErrors
     GetDLLVersion "$Previous\${name}" $4 $5
@@ -65,7 +65,8 @@
     !insertmacro CleanRetired "sniplite.com" "RetiredConsole"
 !macroend
 
-; Registered installations always take precedence over command line paths.
+; 1.x passes /update "/D=the installed directory". Treat the directory
+; only as a consistency check. No command line can select an unrelated tree.
 !macro Prepare prefix
 Function ${prefix}onInit
     SetShellVarContext current
@@ -95,30 +96,26 @@ Function ${prefix}onInit
             ${AndIf} ${FileExists} "$R5"
                 ${GetParent} "$R5" $Previous
                 StrCmp $R5 "$Previous\${MAIN}" 0 failed
-            ${ElseIf} $Updating == 1
-                ; 1.1.2 through 1.3.1 used a fixed location and only /update.
-                ; 1.3.2 and later quote the entire /D argument, including spaces.
-                ${If} $R0 == "/update"
-                    StrCpy $Previous "$LOCALAPPDATA\Programs\sniplite"
-                ${Else}
-                    StrLen $0 '/update "/D='
-                    StrCpy $Previous $R0 -1 $0
-                    StrCmp $R0 '/update "/D=$Previous"' 0 failed
-                ${EndIf}
-            ${EndIf}
-            ${If} $Previous != ""
+                IfFileExists "$Previous\${UNINST}" failed
+                !insertmacro VerifyOld "${MAIN}"
+                StrCpy $6 $4
+                StrCpy $7 $5
+                !insertmacro VerifyOld "sniplite.com"
+                StrCmp $6 $4 0 failed
+                StrCmp $7 $5 0 failed
                 StrCpy $Unregistered 1
+                StrCpy $Original 1
             ${EndIf}
         ${EndIf}
     !endif
     ${If} $Previous != ""
+        GetFullPathName $0 "$Previous"
+        StrCmp $Previous $0 0 failed
         StrCpy $0 $Previous 2 1
         StrCmp $0 ":\" 0 failed
         StrLen $0 $Previous
         IntCmp $0 3 failed failed
         IntCmp $0 200 failed 0 failed
-        GetFullPathName $0 "$Previous"
-        StrCmp $Previous $0 0 failed
         StrCmp $Unregistered 1 verified
         ReadRegStr $0 HKCU "${ARP}" "DisplayIcon"
         StrCmp $0 "$Previous\${MAIN}" 0 failed
@@ -200,9 +197,6 @@ parentExited:
         StrCmp $0 1 +3
         SetErrorLevel 1
         Quit
-        ${If} $GetOCR == 1
-            Exec '"$INSTDIR\${MAIN}" settings ocr-install'
-        ${EndIf}
         SetErrorLevel 0
         Quit
     !endif
@@ -359,9 +353,9 @@ FunctionEnd
 !insertmacro LinkTarget "un."
 
 Function UpgradeUninstallLink
-    FindFirst $R2 $R3 "$SMPROGRAMS\sniplite\*.lnk"
+    FindFirst $R2 $R3 "$SMPROGRAMS\Klyp\*.lnk"
     ${DoWhile} $R3 != ""
-        StrCpy $R4 "$SMPROGRAMS\sniplite\$R3"
+        StrCpy $R4 "$SMPROGRAMS\Klyp\$R3"
         Call LinkTarget
         ${If} $R5 == "$INSTDIR\${MAIN}"
         ${AndIf} $R6 == "--uninstall"
@@ -388,27 +382,26 @@ Function un.RemoveLinks
     ${EndIf}
     Push "$SMSTARTUP\sniplite.lnk"
     Call un.RemoveLink
-    System::Call 'kernel32::GetFileAttributesW(w "$SMPROGRAMS\sniplite") i.r0'
+    System::Call 'kernel32::GetFileAttributesW(w "$SMPROGRAMS\Klyp") i.r0'
     IntOp $0 $0 & 0x400
     StrCmp $0 0 0 done
     Push "${LINK}"
     Call un.RemoveLink
     StrCpy $R1 "$INSTDIR\${UNINST}"
-    FindFirst $R2 $R3 "$SMPROGRAMS\sniplite\*.lnk"
+    FindFirst $R2 $R3 "$SMPROGRAMS\Klyp\*.lnk"
     ${DoWhile} $R3 != ""
-        Push "$SMPROGRAMS\sniplite\$R3"
+        Push "$SMPROGRAMS\Klyp\$R3"
         Call un.RemoveLink
         FindNext $R2 $R3
     ${Loop}
     FindClose $R2
-    RMDir "$SMPROGRAMS\sniplite"
+    RMDir "$SMPROGRAMS\Klyp"
 done:
 FunctionEnd
 
 ; Handle both the Startup shortcut from 1.x and the Run entry from 2.x.
 ; Keep unrelated shortcuts and registry values intact.
 Function ReadStartup
-    IfFileExists "$INSTDIR\sniplite.com" +2
     StrCmp $Previous "" done
     StrCpy $AutoStart 1
     StrCpy $R4 "$SMSTARTUP\sniplite.lnk"

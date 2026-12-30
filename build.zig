@@ -5,32 +5,6 @@
 //
 
 const std = @import("std");
-const version = @import("src/version.zig");
-
-const Edition = enum { installer, portable_full, portable_standard, portable_extreme };
-
-fn macroName(comptime name: []const u8) []const u8 {
-    var buf: [name.len]u8 = undefined;
-    for (name, 0..) |c, i| buf[i] = std.ascii.toUpper(c);
-    const upper = buf;
-    return &upper;
-}
-
-const Features = struct {
-    ocr: bool,
-    record: bool,
-    mcp: bool,
-    update: bool,
-
-    fn forEdition(edition: Edition) Features {
-        return .{
-            .ocr = edition == .installer or edition == .portable_full,
-            .record = edition != .portable_extreme,
-            .mcp = edition == .installer or edition == .portable_full,
-            .update = edition == .installer,
-        };
-    }
-};
 
 // Resource generators always run on the build host, including cross builds.
 fn host_tool(b: *std.Build, name: []const u8, source: []const u8) *std.Build.Step.Compile {
@@ -65,45 +39,6 @@ pub fn build(b: *std.Build) void {
         .safe => .safe,
         else => .small,
     };
-    const edition = b.option(Edition, "edition", "Product edition (default: installer, package builds all Windows editions)");
-    const package = b.step("package", "Build distribution packages for the current platform");
-    const test_step = b.step("test", "Run shared core tests");
-    const nsis = b.option([]const u8, "makensis", "Path to the NSIS compiler");
-    const selected = edition orelse .installer;
-    const recall_tests = b.addExecutable(.{
-        .name = "recall_test",
-        .root_module = b.createModule(.{ .target = target, .link_libc = true, .optimize = .small }),
-    });
-    recall_tests.root_module.addIncludePath(b.path("include"));
-    recall_tests.root_module.addCSourceFile(.{ .file = b.path("src/platform/recall_test.c") });
-    if (target.result.os.tag == .windows) recall_tests.root_module.linkSystemLibrary("user32", .{});
-    test_step.dependOn(&b.addRunArtifact(recall_tests).step);
-    if (target.result.os.tag == .windows) {
-        const hdr_tests = b.addExecutable(.{
-            .name = "win_hdr_test",
-            .root_module = b.createModule(.{ .target = target, .link_libc = true, .optimize = .small }),
-        });
-        hdr_tests.root_module.addIncludePath(b.path("include"));
-        hdr_tests.root_module.addCSourceFiles(.{
-            .files = &.{ "src/platform/windows/win_hdr.c", "src/platform/windows/win_hdr_test.c" },
-            .flags = &.{ "-Oz", "-D_WIN32_WINNT=0x0A00", "-DWINVER=0x0A00" },
-        });
-        hdr_tests.root_module.linkSystemLibrary("user32", .{});
-        hdr_tests.root_module.linkSystemLibrary("gdi32", .{});
-        test_step.dependOn(&b.addRunArtifact(hdr_tests).step);
-    }
-    add_edition(b, target, optimize, selected, package, test_step, nsis, true);
-    if (edition == null and target.result.os.tag == .windows) {
-        for ([_]Edition{ .portable_full, .portable_standard, .portable_extreme }) |portable|
-            add_edition(b, target, optimize, portable, package, test_step, nsis, false);
-    }
-}
-
-fn add_edition(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, edition: Edition, package: *std.Build.Step, test_step: *std.Build.Step, nsis: ?[]const u8, primary: bool) void {
-    const features = Features.forEdition(edition);
-    const options = b.addOptions();
-    inline for (comptime std.meta.fieldNames(Features)) |name| options.addOption(bool, name, @field(features, name));
-    options.addOption([]const u8, "edition", @tagName(edition));
     const is_release = (optimize != .debug);
     const os_tag = target.result.os.tag;
     const arch = target.result.cpu.arch;
@@ -112,8 +47,6 @@ fn add_edition(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
     generate.addFileArg(b.path(if (os_tag == .macos) "src/platform/macos/labels.tsv" else "src/platform/windows/labels.tsv"));
     const labels = b.createModule(.{ .root_source_file = generate.addOutputFileArg2("labels.zig", .{}) });
     _ = generate.addOutputFileArg2("labels.zlib", .{});
-    inline for (comptime std.meta.fieldNames(Features)) |name|
-        if (!@field(features, name)) generate.addArg("--without-" ++ name);
 
     // Match the app bundle's deployment target even on newer build hosts.
     var app_target = target;
@@ -136,28 +69,8 @@ fn add_edition(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
     add_simd_assembly(b, core_mod, arch);
     core_mod.addImport("labels", labels);
 
-    core_mod.addOptions("features", options);
-    const checks = [_]?[]const u8{
-        "src/edition_test.zig",
-        if (primary and features.record) "src/record_controls_test.zig" else null,
-        if (primary) "src/annotation_test.zig" else null,
-    };
-    for (checks) |check| {
-        const source = check orelse continue;
-        const tests = b.addTest(.{ .root_module = b.createModule(.{
-            .root_source_file = b.path(source),
-            .target = target,
-            .link_libc = true,
-        }) });
-        if (os_tag == .macos) tests.root_module.linkSystemLibrary("z", .{});
-        tests.root_module.addImport("labels", labels);
-        tests.root_module.addOptions("features", options);
-        add_simd_assembly(b, tests.root_module, arch);
-        test_step.dependOn(&b.addRunArtifact(tests).step);
-    }
-
     const core_lib = b.addLibrary(.{
-        .name = "sniplite_core",
+        .name = "klyp_core",
         .linkage = .static,
         .root_module = core_mod,
     });
@@ -167,9 +80,10 @@ fn add_edition(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
     }
     core_lib.link_function_sections = is_release;
     core_lib.link_data_sections = is_release;
-    if (primary) b.step("core", "Build the shared core library").dependOn(&b.addInstallArtifact(core_lib, .{}).step);
+    b.step("core", "Build the shared core library").dependOn(&b.addInstallArtifact(core_lib, .{}).step);
 
     // 2. Native platform executable linking the shared Zig core.
+    const package = b.step("package", "Build distribution packages for the current platform");
     const prefix = b.graph.path(.install_prefix, "");
     // Report size growth without forcing slower code into a release.
     const target_bytes: usize = if (os_tag == .windows) 500 * 1024 else 560 * 1024;
@@ -189,23 +103,9 @@ fn add_edition(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
         for ([_][]const u8{ "snip_core", "snip_types", "snip_platform" }) |name|
             link.addFileInput(b.path(b.fmt("include/{s}.h", .{name})));
         link.addFileInput(b.path("src/platform/macos/macos_platform.h"));
-        link.addFileInput(b.path("src/platform/recall.h"));
-        link.addFileInput(b.path("src/platform/notice.h"));
-        link.addFileInput(b.path("src/platform/macos/macos_cli.m"));
-        if (features.mcp) link.addFileInput(b.path("src/automation/stdio.h"));
         link.addArg("-lz");
-        inline for (comptime std.meta.fieldNames(Features)) |name| {
-            link.addArg(b.fmt("-DSNIP_HAS_{s}={d}", .{ comptime macroName(name), @intFromBool(@field(features, name)) }));
-        }
-        if (features.ocr) link.addArgs(&.{ "-framework", "Vision" });
-        for ([_][]const u8{ "main", "config", "permissions", "capture", "compositor", "text", "image", "io", "bar" }) |name|
+        for ([_][]const u8{ "main", "config", "update", "permissions", "capture", "compositor", "text", "image", "io", "ocr", "record" }) |name|
             link.addFileArg(b.path(b.fmt("src/platform/macos/macos_{s}.m", .{name})));
-        if (features.update) link.addFileArg(b.path("src/platform/macos/macos_update.m"));
-        if (features.record) {
-            link.addArgs(&.{ "-framework", "VideoToolbox" });
-            link.addFileArg(b.path("src/platform/macos/macos_record.m"));
-        }
-        if (features.ocr) link.addFileArg(b.path("src/platform/macos/macos_ocr.m"));
         link.addArtifactArg2(core_lib, .{});
         for ([_][]const u8{
             "Cocoa",                  "Security",         "QuartzCore",   "CoreGraphics",      "CoreVideo",
@@ -213,40 +113,31 @@ fn add_edition(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
             "UniformTypeIdentifiers", "ScreenCaptureKit", "Carbon",       "ServiceManagement", "ApplicationServices",
         }) |framework| link.addArgs(&.{ "-framework", framework });
         link.addArg("-o");
-        const binary = link.addOutputFileArg2("sniplite", .{});
-        b.getInstallStep().dependOn(&b.addInstallBinFile(binary, "sniplite").step);
+        const binary = link.addOutputFileArg2("Klyp", .{});
+        b.getInstallStep().dependOn(&b.addInstallBinFile(binary, "Klyp").step);
 
         const icon = b.addRunArtifact(host_tool(b, "icon", "scripts/macos/icon.zig"));
         icon.addFileArg(b.path("res/sniplite.ico"));
         const bundle = b.addSystemCommand(&.{ "bash", "scripts/macos/package.sh" });
         bundle.addFileArg(binary);
-        bundle.addFileArg(icon.addOutputFileArg2("sniplite.icns", .{}));
+        bundle.addFileArg(icon.addOutputFileArg2("Klyp.icns", .{}));
         bundle.addDirectoryArg(prefix);
         bundle.addArg(budget);
-        bundle.addArg(version.number);
-        bundle.addArg(@tagName(edition));
-        bundle.addArg(if (arch == .aarch64) "arm64" else "x86_64");
         bundle.step.dependOn(b.getInstallStep());
         package.dependOn(&bundle.step);
     } else if (os_tag == .windows) {
         const packager = host_tool(b, "package", "scripts/windows/package.zig");
         const ids = generate.addOutputFileArg2("win_labels.h", .{});
-        const file = if (edition == .installer) "sniplite.exe" else b.fmt("sniplite_{s}_{s}.exe", .{ version.number, @tagName(edition) });
-        const plain = windows_app(b, app_target, optimize, core_lib, features, file, edition);
+        const plain = windows_app(b, app_target, optimize, core_lib);
         plain.root_module.addIncludePath(ids.dirname());
-        if (primary) b.installArtifact(plain);
-        if (!features.ocr) {
-            package.dependOn(&b.addInstallFile(plain.getEmittedBin(), b.fmt("packages/{s}", .{file})).step);
-        } else {
-            const dist = windows_step(b, packager, "package");
-            dist.addArg(budget);
-            dist.addArg(file);
-            dist.addFileArg(plain.getEmittedBin());
-            dist.addArg(version.number);
-            dist.addArg(b.fmt("{d}.{d}.{d}.0", .{ version.major, version.minor, version.patch }));
-            if (nsis) |path| dist.addArg(path);
-            package.dependOn(&dist.step);
-        }
+        b.installArtifact(plain);
+
+        const dist = windows_step(b, packager, "package");
+        dist.addArg(budget);
+        if (b.option([]const u8, "makensis", "Path to the NSIS compiler")) |path|
+            dist.addArg(path);
+        dist.step.dependOn(&b.addInstallBinFile(plain.getEmittedBin(), "Klyp.exe").step);
+        package.dependOn(&dist.step);
     } else {
         package.dependOn(&b.addFail("Packaging requires Windows or macOS").step);
     }
@@ -270,9 +161,6 @@ fn windows_app(
     app_target: std.Build.ResolvedTarget,
     optimize: std.builtin.Optimize,
     core_lib: *std.Build.Step.Compile,
-    features: Features,
-    file: []const u8,
-    edition: Edition,
 ) *std.Build.Step.Compile {
     const is_release = optimize != .debug;
     const app_mod = b.createModule(.{
@@ -282,10 +170,9 @@ fn windows_app(
         .strip = is_release,
     });
     app_mod.addIncludePath(b.path("include"));
-    inline for (comptime std.meta.fieldNames(Features)) |name| app_mod.addCMacro("SNIP_HAS_" ++ comptime macroName(name), if (@field(features, name)) "1" else "0");
 
     const app = b.addExecutable(.{
-        .name = "sniplite",
+        .name = "Klyp",
         .root_module = app_mod,
     });
     app.root_module.linkLibrary(core_lib);
@@ -309,17 +196,15 @@ fn windows_app(
         "-fdata-sections",
         "-Wall",
         "-Wextra",
-        "-U_WIN32_WINNT",
-        "-UWINVER",
         "-D_WIN32_WINNT=0x0A00",
         "-DWINVER=0x0A00",
     };
-    const flags: []const []const u8 = if (small) &(win_flags ++ [_][]const u8{ "-flto", "-fomit-frame-pointer" }) else &win_flags;
     app_mod.addCSourceFiles(.{
         .files = &.{
             "src/platform/windows/win_main.c",
             "src/platform/windows/win_priority.c",
             "src/platform/windows/win_config.c",
+            "src/platform/windows/win_update.c",
             "src/platform/windows/win_cli.c",
             "src/platform/windows/win_capture.c",
             "src/platform/windows/win_bitmap.c",
@@ -328,39 +213,23 @@ fn windows_app(
             "src/platform/windows/win_text.c",
             "src/platform/windows/win_io.c",
             "src/platform/windows/win_preferences.c",
+            "src/platform/windows/win_record.c",
+            "src/platform/windows/win_record_ui.c",
             "src/platform/windows/win_wgc.c",
             "src/platform/windows/win_hdr.c",
-        },
-        .flags = flags,
-    });
-    if (features.record) app_mod.addCSourceFiles(.{
-        .files = &.{ "src/platform/windows/win_record.c", "src/platform/windows/win_record_ui.c" },
-        .flags = flags,
-    });
-    if (features.update) app_mod.addCSourceFile(.{ .file = b.path("src/platform/windows/win_update.c"), .flags = flags });
-    if (features.ocr) app_mod.addCSourceFiles(.{
-        .files = &.{
-            "src/platform/windows/win_http.c",
             "src/platform/windows/win_ocr.c",
             "src/platform/windows/win_offline.c",
             "src/platform/windows/ocr/module.c",
         },
-        .flags = flags,
+        .flags = if (small) &(win_flags ++ [_][]const u8{ "-flto", "-fomit-frame-pointer" }) else &win_flags,
     });
-    const resources = b.addWriteFiles();
-    const header = resources.add("snip_version.h", b.fmt(
-        "#define SNIP_VERSION \"{s}\"\n#define SNIP_FILE_VERSION {d},{d},{d},0\n#define SNIP_ORIGINAL \"{s}\"\n#define SNIP_DESCRIPTION \"{s}\"\n",
-        .{ version.number, version.major, version.minor, version.patch, file, if (edition == .installer) "sniplite" else b.fmt("sniplite {s}", .{@tagName(edition)}) },
-    ));
     app_mod.addWin32ResourceFile(.{
         .file = b.path("src/platform/windows/sniplite.rc"),
-        .include_paths = &.{ b.path("res"), header.dirname() },
+        .include_paths = &.{b.path("res")},
     });
     app_mod.linkSystemLibrary("kernel32", .{});
-    if (features.ocr) {
-        app_mod.linkSystemLibrary("winhttp", .{});
-        app_mod.linkSystemLibrary("bcrypt", .{});
-    }
+    app_mod.linkSystemLibrary("winhttp", .{});
+    app_mod.linkSystemLibrary("bcrypt", .{});
     app_mod.linkSystemLibrary("user32", .{});
     app_mod.linkSystemLibrary("gdi32", .{});
     app_mod.linkSystemLibrary("dwmapi", .{});

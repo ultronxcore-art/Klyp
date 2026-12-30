@@ -191,7 +191,7 @@ typedef struct {
     void (*list_fonts)(void (*add)(void *, const char *), void *user);
     bool (*confirm_exit)(void *context, snip_exit_source_t source, bool editing);
     /* HDR PNG output, 0 automatic, 1 save panel, 2 clipboard with SDR fallback,
-       4 encoding error. Buffers are borrowed. */
+       3 SDR source notification, 4 encoding error. Buffers are borrowed. */
     bool (*hdr_output)(void *context, const uint8_t *png, size_t length, int32_t mode,
                        const uint32_t *bgra, int32_t width, int32_t height);
     /* Read up to 25 by 19 tightly packed pixels. Only the live picker samples
@@ -205,7 +205,6 @@ typedef struct {
     void (*nudge_cursor)(void *context, int32_t display, int32_t dx, int32_t dy);
     /* Zero only when another recording can start. Includes the ready bar. */
     int (*record_state)(void);
-    void (*record_command)(bool stop);
     /* Absolute offset from the opening position, in display pixels. */
     bool (*pin_move_editor)(void *context, int32_t dx, int32_t dy);
     /* Optional opaque BGRA copy from a frozen display. Write only the
@@ -213,8 +212,6 @@ typedef struct {
     bool (*capture_read)(void *context, int32_t display, snip_rect_t rect, uint32_t *pixels);
     /* Host operations use native clipboard formats and display coordinates. */
     void (*pin_clipboard)(void *context, bool notify_failure);
-    /* With bit 256 set, success transfers the malloc allocation to the host. */
-    bool (*history)(void *context, int cmd, const uint32_t *pixels, int w, int h);
     void (*pin_close_all)(void *context);
     void (*quick_save)(bool window_only);
 } snip_platform_t;

@@ -246,19 +246,10 @@ pub const SchemaBuilder = struct {
             },
         };
 
-        var count: usize = 0;
-        for (self.items) |item| {
-            if (!config.page_available(item.page_index) or (!@import("features").ocr and item.item_id == 203)) continue;
-            self.items[count] = item;
-            count += 1;
-        }
-        for (&self.page_titles, 0..) |*title, page| {
-            if (!config.page_available(page)) title.* = "";
-        }
         return .{
             .page_count = self.page_titles.len,
             .page_titles_utf8 = &self.page_titles,
-            .item_count = @intCast(count),
+            .item_count = self.items.len,
             .items = &self.items,
         };
     }
@@ -268,7 +259,7 @@ pub const SchemaBuilder = struct {
 pub fn apply_change(cfg: *config.Config, item_id: u32, bool_value: bool, int_value: i32) void {
     switch (item_id) {
         PREF_ID_AUTO_COPY => cfg.auto_copy_on_double_click = bool_value,
-        PREF_ID_AUTO_UPDATE => cfg.auto_update = @import("features").update and bool_value,
+        PREF_ID_AUTO_UPDATE => cfg.auto_update = bool_value,
         PREF_ID_ALSO_SAVE => cfg.also_save_on_copy = bool_value,
         PREF_ID_IMAGE_FORMAT => cfg.default_format = if (int_value == 1) .jpeg else .png,
         PREF_ID_PIN_TOP => cfg.pin_always_on_top = bool_value,
@@ -278,7 +269,7 @@ pub fn apply_change(cfg: *config.Config, item_id: u32, bool_value: bool, int_val
         PREF_ID_HOTKEY_PRIORITY => cfg.hotkey_priority = bool_value,
         PREF_ID_YIELD_FULLSCREEN => cfg.yield_hotkey_fullscreen = bool_value,
         PREF_ID_LOW_MEMORY => cfg.capture_gdi = bool_value,
-        PREF_ID_OCR_ENABLED => cfg.ocr_enabled = @import("features").ocr and bool_value,
+        PREF_ID_OCR_ENABLED => cfg.ocr_enabled = bool_value,
         PREF_ID_UNIFORM_ARROW => cfg.uniform_arrow = bool_value,
         PREF_ID_PICKER_HEX => cfg.picker_hex_default = bool_value,
         PREF_ID_LANGUAGE => {

@@ -4,10 +4,10 @@
 #
 
 set -euo pipefail
-app="${1:-zig-out/sniplite.app}"
-out="$(dirname "$app")/sniplite-macOS-${2:-arm64}.dmg"
+app="${1:-zig-out/Klyp.app}"
+out="$(dirname "$app")/Klyp-macOS-arm64.dmg"
 stage=$(mktemp -d)
-volume="$stage/sniplite"
+volume="$stage/Klyp"
 mounted=false
 cleanup() {
     if $mounted; then
@@ -18,24 +18,24 @@ cleanup() {
 trap cleanup EXIT
 
 xcrun clang -fobjc-arc -framework Cocoa scripts/macos/dmg_background.m -o "$stage/background"
-hdiutil create -quiet -size 8m -fs HFS+ -volname sniplite "$stage/install.dmg"
+hdiutil create -quiet -size 8m -fs HFS+ -volname Klyp "$stage/install.dmg"
 hdiutil attach -quiet -noautoopen -mountpoint "$volume" "$stage/install.dmg"
 mounted=true
 # Cloud folders can attach Finder metadata after the app is signed.
-ditto --norsrc --noextattr "$app" "$volume/sniplite.app"
-codesign --verify --strict "$volume/sniplite.app"
+ditto --norsrc --noextattr "$app" "$volume/Klyp.app"
+codesign --verify --strict "$volume/Klyp.app"
 ln -s /Applications "$volume/Applications"
 mkdir "$volume/.background"
 "$stage/background" "$volume/.background/install.tiff"
 
-# Refuse to change a different sniplite disk if one is already open.
+# Refuse to change a different Klyp disk if one is already open.
 osascript - "$volume" <<'APPLESCRIPT'
 on run argv
     set root to item 1 of argv
     set expectedVolume to (POSIX file root) as alias
     tell application "Finder"
-        if (disk "sniplite" as alias) is not expectedVolume then error "Eject the other sniplite volume first."
-        tell disk "sniplite"
+        if (disk "Klyp" as alias) is not expectedVolume then error "Eject the other Klyp volume first."
+        tell disk "Klyp"
             open
             set win to container window
             set current view of win to icon view
@@ -47,7 +47,7 @@ on run argv
             set icon size of opts to 100
             set text size of opts to 13
             set background picture of opts to file ".background:install.tiff"
-            set position of item "sniplite.app" to {125, 130}
+            set position of item "Klyp.app" to {125, 130}
             set position of item "Applications" to {435, 130}
             update without registering applications
             delay 1

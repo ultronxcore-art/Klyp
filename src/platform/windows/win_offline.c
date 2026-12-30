@@ -18,7 +18,6 @@ typedef struct {
 } ocr_file_t;
 
 #include "ocr/manifest.h"
-#include "ocr/languages.h"
 
 extern bool snip_inflate(const BYTE *src, size_t len, BYTE *dst, size_t capacity);
 
@@ -201,29 +200,12 @@ bool win_ocr_installed(void) {
     return true;
 }
 
-static bool extra_path(unsigned model, const wchar_t *dir, wchar_t *path) {
-    if (model < 1 || model > ARRAYSIZE(languages)) return false;
-    wsprintfW(path, L"%s\\%s", dir, languages[model - 1].name);
-    return true;
-}
+extern int __cdecl snip_ocr_v1(const wchar_t *, const uint32_t *, int, int, win_ocr_line_t, void *);
 
-bool win_ocr_model_ready(unsigned model) {
-    if (model >= SNIP_OCR_SYSTEM) return true;
-    if (!win_ocr_installed() && !win_ocr_packed()) return false;
-    if (!model) return true;
-    wchar_t app[MAX_PATH], dir[MAX_PATH], path[MAX_PATH];
-    WIN32_FILE_ATTRIBUTE_DATA info;
-    return paths(app, dir) && extra_path(model, dir, path) &&
-           GetFileAttributesExW(path, GetFileExInfoStandard, &info) &&
-           !info.nFileSizeHigh && info.nFileSizeLow == languages[model - 1].size;
-}
-
-extern int __cdecl snip_ocr_v1(const wchar_t *, const wchar_t *, const uint32_t *, int, int, win_ocr_line_t, void *);
-
-bool win_ocr_offline(unsigned model, const uint32_t *px, int w, int h, win_ocr_line_t emit, void *ctx) {
+bool win_ocr_offline(const uint32_t *px, int w, int h, win_ocr_line_t emit, void *ctx) {
     /* Only the isolated, serial worker enters this function. Keep all
      * verified files open until that process exits. */
-    static HANDLE locks[ARRAYSIZE(files) + 2];
+    static HANDLE locks[ARRAYSIZE(files) + 1];
     static wchar_t dir[MAX_PATH];
     static bool loaded;
     if (!loaded) {
@@ -240,124 +222,36 @@ bool win_ocr_offline(unsigned model, const uint32_t *px, int w, int h, win_ocr_l
             if (!ok) return false;
         }
         if (!lock_package(dir, locks)) return false;
-        if (model) {
-            wchar_t path[MAX_PATH];
-            if (!extra_path(model, dir, path) ||
-                !valid_part(path, &languages[model - 1], &locks[ARRAYSIZE(files) + 1])) return false;
-        }
         loaded = true;
     }
-    return snip_ocr_v1(dir, model ? languages[model - 1].name : files[1].name, px, w, h, emit, ctx);
-}
-
-/* Never overwrite unrelated files in an existing OCR directory. */
-static bool install_extra(HWND owner, unsigned model, const wchar_t *dir) {
-    wchar_t path[MAX_PATH], temp[MAX_PATH];
-    if (!extra_path(model, dir, path)) return false;
-    const ocr_file_t *part = &languages[model - 1];
-    HANDLE old;
-    bool ready = valid_part(path, part, &old);
-    if (old != INVALID_HANDLE_VALUE) CloseHandle(old);
-    if (ready) return true;
-    BYTE *data = malloc(part->size);
-    DWORD size = 0;
-    HANDLE lock = INVALID_HANDLE_VALUE;
-    bool ok = false;
-    if (data && win_ocr_model_download(owner, model, data, part->size, &size) &&
-        size == part->size && verified(data, size, part->digest) && lock_dir(dir, &lock)) {
-        wsprintfW(temp, L"%s\\model.%08x.tmp", dir, GetCurrentProcessId());
-        HANDLE f = CreateFileW(temp, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
-        if (f != INVALID_HANDLE_VALUE) {
-            DWORD n;
-            ok = WriteFile(f, data, size, &n, NULL) && n == size;
-            CloseHandle(f);
-            if (!ok || !MoveFileW(temp, path)) {
-                DeleteFileW(temp);
-                HANDLE existing;
-                ok = valid_part(path, part, &existing);
-                if (existing != INVALID_HANDLE_VALUE) CloseHandle(existing);
-            }
-        }
-    }
-    if (lock != INVALID_HANDLE_VALUE) CloseHandle(lock);
-    free(data);
-    return ok;
-}
-
-static LONG completion;
-static unsigned installing_model;
-
-static void CALLBACK install_module(PTP_CALLBACK_INSTANCE instance, void *ctx) {
-    (void)instance;
-    DWORD max = 12 * 1024 * 1024, size = 0;
-    wchar_t app[MAX_PATH], dir[MAX_PATH];
-    bool ok = paths(app, dir);
-    if (ok && !win_ocr_installed()) {
-        if (win_ocr_packed()) {
-            HANDLE file;
-            const BYTE *data = map_input(app, 32 * 1024 * 1024, &size, &file);
-            ok = data && unpack(data, size, dir);
-            if (data) UnmapViewOfFile(data);
-            if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
-        } else {
-            BYTE *data = malloc(max);
-            ok = data && win_ocr_download((HWND)ctx, installing_model != 0, data, max, &size) && unpack(data, size, dir);
-            free(data);
-        }
-    }
-    if (ok && installing_model) ok = install_extra((HWND)ctx, installing_model, dir);
-    InterlockedExchange(&completion, ok ? 1 : 3);
-    PostMessageW((HWND)ctx, WM_OCR_INSTALLED, 0, 0);
+    return snip_ocr_v1(dir, px, w, h, emit, ctx);
 }
 
 void win_ocr_refresh(win_context_t *win) {
-    LONG result = InterlockedExchange(&completion, 0);
-    if (result) win->ocr_downloading = false;
-    unsigned model = snip_core_ocr_options().engine;
-    snip_core_ocr_state(model >= SNIP_OCR_SYSTEM ? 4 : win->ocr_downloading ? 2 :
-                        (!model && win_ocr_packed()) ? 4 : win_ocr_model_ready(model) ? 1 :
-                        result == 3 && installing_model == model ? 3 : 0);
+    snip_core_ocr_state(win_ocr_packed() ? 4 : win_ocr_installed() ? 1 : 0);
     if (win->prefs_hwnd) InvalidateRect(win->prefs_hwnd, NULL, FALSE);
 }
 
 void win_ocr_manage(win_context_t *win, bool install) {
-    unsigned model = snip_core_ocr_options().engine;
-    if (win->ocr_job || win->ocr_downloading || model >= SNIP_OCR_SYSTEM || (!model && win_ocr_packed())) return;
-    if (install && !win_ocr_model_ready(model)) {
-        installing_model = model;
-        win->ocr_downloading = TrySubmitThreadpoolCallback(install_module, win->daemon_hwnd, NULL);
-        if (!win->ocr_downloading) InterlockedExchange(&completion, 3);
-    } else if (!install) {
-        wchar_t app[MAX_PATH], dir[MAX_PATH], path[MAX_PATH];
-        win_ocr_stop();
-        if (!paths(app, dir)) return;
-        HANDLE lock;
-        if (!lock_dir(dir, &lock)) {
-            if (lock != INVALID_HANDLE_VALUE) CloseHandle(lock);
-            return;
-        }
-        if (model) {
-            if (extra_path(model, dir, path)) {
-                HANDLE handle;
-                bool owned = valid_part(path, &languages[model - 1], &handle);
-                if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
-                if (owned) DeleteFileW(path);
-            }
-            CloseHandle(lock);
-            win_ocr_refresh(win);
-            return;
-        }
-        /* Never recurse into an existing user directory or remove extra files. */
-        for (size_t i = 0; i < ARRAYSIZE(files); ++i) {
-            wsprintfW(path, L"%s\\%s", dir, files[i].name);
-            if (!DeleteFileW(path) && GetLastError() != ERROR_FILE_NOT_FOUND) {
-                win_label_t msg;
-                win_notice(win_label(msg, WL_OCR_UNAVAILABLE), 2200);
-                break;
-            }
-        }
-        CloseHandle(lock);
-        RemoveDirectoryW(dir);
+    if (install || win->ocr_job || win_ocr_packed()) return;
+    wchar_t app[MAX_PATH], dir[MAX_PATH], path[MAX_PATH];
+    win_ocr_stop();
+    if (!paths(app, dir)) return;
+    HANDLE lock;
+    if (!lock_dir(dir, &lock)) {
+        if (lock != INVALID_HANDLE_VALUE) CloseHandle(lock);
+        return;
     }
+    /* Never recurse into an existing user directory or remove extra files. */
+    for (size_t i = 0; i < ARRAYSIZE(files); ++i) {
+        wsprintfW(path, L"%s\\%s", dir, files[i].name);
+        if (!DeleteFileW(path) && GetLastError() != ERROR_FILE_NOT_FOUND) {
+            win_label_t msg;
+            win_notice(win_label(msg, WL_OCR_UNAVAILABLE), 2200);
+            break;
+        }
+    }
+    CloseHandle(lock);
+    RemoveDirectoryW(dir);
     win_ocr_refresh(win);
 }

@@ -527,11 +527,8 @@ pub fn arrow_head_length(len: f32, width: f32) f32 {
     return @min(len * 0.45, @max(width * 4.5, 16.0));
 }
 
-pub const StrokeKind = enum { line, tapered_arrow, uniform_arrow };
-
-// Picking and rendering share a stroke profile. A line uses the full path
-// for the shaft, including the last dash and round end cap.
-pub const StrokeShape = struct {
+// Use the same wings, notch and shaft profile for rendering and picking.
+pub const ArrowShape = struct {
     const slope = 0.46;
     const back = 0.24 / slope;
 
@@ -548,9 +545,8 @@ pub const StrokeShape = struct {
     dash: f32,
     pad: f32,
 
-    pub fn init(len: f32, width: f32, kind: StrokeKind, pattern: u8) StrokeShape {
-        const uniform = kind != .tapered_arrow;
-        const head = if (kind == .line) 0 else arrow_head_length(len, width);
+    pub fn init(len: f32, width: f32, uniform: bool, pattern: u8) ArrowShape {
+        const head = arrow_head_length(len, width);
         const notch = head * 0.76;
         const shaft = len - notch;
         const half = @max(width * 0.5, 0.5);
@@ -575,7 +571,10 @@ pub const StrokeShape = struct {
     }
 
     // Positive inside the painted area, negative outside.
-    pub fn coverage_px(self: *const StrokeShape, along: f32, side: f32) f32 {
+    pub fn coverage_px(self: *const ArrowShape, along: f32, side: f32) f32 {
+        const tip = self.len - along;
+        const outer = (tip * slope - side) / @sqrt(1 + slope * slope);
+        const inner = (self.notch - tip + side * back) / @sqrt(1 + back * back);
         var body: f32 = undefined;
         if (self.pattern != 0 and self.count > 0) {
             const center = @max(0, @min(self.count, @round(along / self.step))) * self.step;
@@ -588,130 +587,7 @@ pub const StrokeShape = struct {
         } else {
             body = @min(along, self.shaft + 1.5 - along, self.tail + self.taper * @min(self.shaft, along) - side);
         }
-        if (self.notch == 0) return body;
-        const tip = self.len - along;
-        const outer = (tip * slope - side) / @sqrt(1 + slope * slope);
-        const inner = (self.notch - tip + side * back) / @sqrt(1 + back * back);
         return @max(body, @min(outer, inner));
-    }
-};
-
-// Quadratic through a handle at t=1/3. The bend is relative to the
-// straight shaft, so translating an annotation never changes its curvature.
-pub const StrokePath = struct {
-    pub const Segment = struct {
-        x: f32,
-        y: f32,
-        end_x: f32,
-        end_y: f32,
-        ux: f32,
-        uy: f32,
-        len: f32,
-        offset: f32,
-        start_cut: f32 = 0,
-        end_cut: f32 = 0,
-
-        fn coverage(s: Segment, shape: StrokeShape, x: f32, y: f32) f32 {
-            const dx = x - s.x;
-            const dy = y - s.y;
-            const at = dx * s.ux + dy * s.uy;
-            // Cut at the angle bisectors. A radial end cap at each chord
-            // would turn the arrowhead's concave notch into a circular mark.
-            const normal = dy * s.ux - dx * s.uy;
-            if (s.offset != 0 and at + s.start_cut * normal < -0.01) return -10000;
-            if (s.offset + s.len < shape.len and at + s.end_cut * normal > s.len + 0.01) return -10000;
-            return shape.coverage_px(s.offset + at, @abs(normal));
-        }
-    };
-
-    segments: [128]Segment = undefined,
-    count: usize = 0,
-    length: f32 = 0,
-
-    pub fn init(a: types.Point, b: types.Point, bend: types.Point) StrokePath {
-        var path = StrokePath{};
-        const x0: f32 = @floatFromInt(a.x);
-        const y0: f32 = @floatFromInt(a.y);
-        const dx: f32 = @floatFromInt(b.x - a.x);
-        const dy: f32 = @floatFromInt(b.y - a.y);
-        const bx = 4.5 * @as(f32, @floatFromInt(bend.x));
-        const by = 4.5 * @as(f32, @floatFromInt(bend.y));
-        // Quadratic chord error decreases with the square of subdivision count.
-        const n: usize = @intFromFloat(@min(path.segments.len, @max(1, @ceil(@sqrt(@abs(bx) + @abs(by))))));
-        var x = x0;
-        var y = y0;
-        for (1..n + 1) |i| {
-            const t = @as(f32, @floatFromInt(i)) / @as(f32, @floatFromInt(n));
-            const nx = x0 + t * (dx + bx * (1 - t));
-            const ny = y0 + t * (dy + by * (1 - t));
-            const len = @sqrt((nx - x) * (nx - x) + (ny - y) * (ny - y));
-            if (len < 0.001) continue;
-            path.segments[path.count] = .{ .x = x, .y = y, .end_x = nx, .end_y = ny, .ux = (nx - x) / len, .uy = (ny - y) / len, .len = len, .offset = path.length };
-            if (path.count > 0) {
-                const prev = &path.segments[path.count - 1];
-                const cur = &path.segments[path.count];
-                const dot = prev.ux * cur.ux + prev.uy * cur.uy;
-                const tangent = (prev.ux * cur.uy - prev.uy * cur.ux) / @max(0.01, 1 + dot);
-                prev.end_cut = tangent;
-                cur.start_cut = -tangent;
-            }
-            path.count += 1;
-            path.length += len;
-            x = nx;
-            y = ny;
-        }
-        return path;
-    }
-
-    pub fn hit(path: *const StrokePath, x: f32, y: f32, width: f32, kind: StrokeKind, pattern: u8, tol: f32) bool {
-        if (path.length < 1) return false;
-        const shape = StrokeShape.init(path.length, width, kind, pattern);
-        for (path.segments[0..path.count]) |s| {
-            if (s.coverage(shape, x, y) >= -tol) return true;
-        }
-        return false;
-    }
-
-    // Blend each pixel once, including translucent joins. Pattern phase and
-    // taper use the cumulative length rather than restarting at each chord.
-    pub fn paint(path: *const StrokePath, surf: *const Surface, bounds: Rect, width: f32, color: u32, alpha: u8, kind: StrokeKind, pattern: u8) void {
-        const area = bounds.intersect(surf.clip);
-        if (area.is_empty() or path.length < 1) return;
-        const shape = StrokeShape.init(path.length, width, kind, pattern);
-        const pad = shape.pad + 1;
-        var mask: [MAX_SCAN_WIDTH]u8 = undefined;
-        var y = area.top;
-        while (y < area.bottom) : (y += 1) {
-            const fy = @as(f32, @floatFromInt(y)) + 0.5;
-            var left = area.right;
-            var right = area.left;
-            for (path.segments[0..path.count]) |s| {
-                if (fy < @min(s.y, s.end_y) - pad or fy > @max(s.y, s.end_y) + pad) continue;
-                var x = @max(area.left, floor_i32(@min(s.x, s.end_x) - pad));
-                var end = @min(area.right, ceil_i32(@max(s.x, s.end_x) + pad));
-                if (@abs(s.uy) > 0.01) {
-                    const center = s.x + (fy - s.y) * s.ux / s.uy;
-                    const radius = pad / @abs(s.uy);
-                    x = @max(x, floor_i32(center - radius));
-                    end = @min(end, ceil_i32(center + radius));
-                }
-                if (x >= end) continue;
-                if (left >= right) {
-                    left = x;
-                    right = x;
-                }
-                if (x < left) @memset(mask[@intCast(x - area.left)..@intCast(left - area.left)], 0);
-                if (end > right) @memset(mask[@intCast(right - area.left)..@intCast(end - area.left)], 0);
-                left = @min(left, x);
-                right = @max(right, end);
-                while (x < end) : (x += 1) {
-                    const c = s.coverage(shape, @as(f32, @floatFromInt(x)) + 0.5, fy);
-                    const m = &mask[@intCast(x - area.left)];
-                    m.* = @max(m.*, @as(u8, @intFromFloat(std.math.clamp(c + 0.5, 0, 1) * 255 + 0.5)));
-                }
-            }
-            if (right > left) pixel.blend_mask_span(surf.pixel_ptr(left, y), mask[@intCast(left - area.left)..].ptr, @intCast(right - left), color, alpha);
-        }
     }
 };
 
@@ -735,7 +611,7 @@ pub fn draw_arrow(
 
     const ux = dx / len;
     const uy = dy / len;
-    const shape = StrokeShape.init(len, stroke_width, if (uniform_shaft) .uniform_arrow else .tapered_arrow, pattern);
+    const shape = ArrowShape.init(len, stroke_width, uniform_shaft, pattern);
 
     // Both sides of the notch share one coverage mask with the shaft. Blending
     // adjacent triangles separately leaves a translucent line through the tip.

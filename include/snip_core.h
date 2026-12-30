@@ -13,32 +13,18 @@
 extern "C" {
 #endif
 
-#define SNIP_HOTKEY_COUNT 13
-int32_t snip_core_history_direction(uint32_t key, uint32_t modifiers);
-unsigned snip_core_history_mode(void);
-bool snip_core_mcp_enabled(void);
+#define SNIP_HOTKEY_COUNT 11
 
 /* A parsed command borrows the host's argument vector. Zero means absent.
  * Keep wire layouts and native path validation in the platform adapters. */
 enum {
     SNIP_CMD_START = 1, SNIP_CMD_STATUS, SNIP_CMD_QUIT, SNIP_CMD_SETTINGS,
-    SNIP_CMD_CAPTURE, SNIP_CMD_PIN, SNIP_CMD_PICK, SNIP_CMD_OCR, SNIP_CMD_COPY_OCR, SNIP_CMD_UPDATE,
-    SNIP_CMD_RECORD, SNIP_CMD_PINS, SNIP_CMD_EDIT, SNIP_CMD_LONG, SNIP_CMD_SAVE_WINDOW, SNIP_CMD_SAVE_SCREEN,
-    SNIP_CMD_SELECT, SNIP_CMD_DRAW, SNIP_CMD_EXPORT
-};
-enum {
-    SNIP_CLI_PIN_OCR = 4
+    SNIP_CMD_CAPTURE, SNIP_CMD_PIN, SNIP_CMD_PICK, SNIP_CMD_OCR, SNIP_CMD_COPY_OCR, SNIP_CMD_UPDATE
 };
 enum {
     SNIP_ARG_FULL = 1, SNIP_ARG_REGION = 2, SNIP_ARG_CLIP = 4, SNIP_ARG_PIN = 8,
-    SNIP_ARG_ONCE = 16, SNIP_ARG_WAIT = 32, SNIP_ARG_GDI = 128, SNIP_ARG_DXGI = 256, SNIP_ARG_GIF = 1024,
-    SNIP_ARG_SELECTION = 2048, SNIP_ARG_NETWORK = 4096, SNIP_ARG_NOTIFY = 8192
+    SNIP_ARG_ONCE = 16, SNIP_ARG_WAIT = 32, SNIP_ARG_GDI = 128, SNIP_ARG_DXGI = 256
 };
-typedef struct {
-    snip_point_t start, end, bend;
-    uint32_t color, size, tool, fill;
-    char text[1024];
-} snip_draw_t;
 typedef struct {
     uint8_t verb, page;
     uint16_t flags;
@@ -46,22 +32,12 @@ typedef struct {
     snip_rect_t rect;
     int32_t keys[SNIP_HOTKEY_COUNT];
     bool install;
-    snip_draw_t draw;
 } snip_command_t;
 #ifdef _WIN32
 bool snip_core_parse_command(int argc, const wchar_t *const *argv, snip_command_t *out);
 #else
 bool snip_core_parse_command(int argc, const char *const *argv, snip_command_t *out);
 #endif
-
-enum { SNIP_CLI_SELECT = 1, SNIP_CLI_START, SNIP_CLI_STOP, SNIP_CLI_PAUSE, SNIP_CLI_RESUME, SNIP_CLI_STATUS };
-const char *snip_core_cli_help(void);
-/* UI thread only. Restore the returned mode on leaving a command. */
-int snip_core_command_notices(int mode);
-bool snip_core_notices_enabled(void);
-bool snip_core_cli_edit(uint32_t button);
-bool snip_core_cli_select(snip_rect_t rect);
-bool snip_core_cli_draw(const snip_draw_t *draw);
 
 /* Initialize the shared core with the active platform vtable and CPU dispatch. */
 bool snip_core_init(const snip_platform_t *platform);
@@ -151,10 +127,8 @@ void snip_core_tick(double now_ms);
 void snip_core_show_tooltip(void);
 /* A caller such as quick save needs the desktop without a selection window. */
 bool snip_core_direct_capture(void);
-bool snip_core_requested_selection(snip_rect_t *box);
 /* During capture_begin, would dropping this physical display truncate the request? */
 bool snip_core_capture_requires(snip_rect_t bounds);
-bool snip_core_capture_excludes(snip_rect_t bounds);
 /* 0 normal, 1 frozen picker, 2 live requested, 3 editor swatch sampler. */
 int32_t snip_core_picker_mode(void);
 void snip_core_picker_cursor(uint32_t *pixels, int32_t side);
@@ -169,10 +143,6 @@ bool snip_core_is_capturing(void);
 enum { SNIP_CAPTURE_CANCEL, SNIP_CAPTURE_COPY, SNIP_CAPTURE_PIN, SNIP_CAPTURE_SAVE, SNIP_CAPTURE_TEXT, SNIP_CAPTURE_VIEW, SNIP_CAPTURE_FAILURE };
 typedef bool (*snip_capture_sink_t)(void *context, int32_t display_index, snip_rect_t region,
                                      const uint32_t *bgra, const uint8_t *png, size_t png_len, uint32_t action, bool scrolling);
-bool snip_core_cli_export(snip_capture_sink_t sink, void *ctx);
-/* Pixel-only consumers can skip encoding without losing the frozen HDR source. */
-bool snip_core_cli_export_image(snip_capture_sink_t sink, void *ctx, bool want_png);
-bool snip_core_capture_image(bool full, const snip_rect_t *rect, snip_capture_sink_t sink, void *context, bool want_png);
 bool snip_core_capture_to(bool full, const snip_rect_t *rect, snip_capture_sink_t sink, void *context);
 
 /* Return the current declarative preferences schema pointer. */
@@ -202,7 +172,7 @@ uint32_t snip_update_end(uint32_t result, const char *location);
 /* Current selection and its rotated software mask. */
 bool snip_core_rotation(int32_t display, snip_point_t points[4]);
 void snip_core_rotation_band(const snip_point_t points[4], snip_rect_t band, uint32_t *dst,
-                             size_t dst_pitch, float scale, uint32_t color);
+                             const uint32_t *src, size_t stride, size_t dst_pitch, float scale, uint32_t color);
 void snip_core_dim_row(uint32_t *dst, const uint32_t *src, size_t count);
 /* Pixel strides. A null source identifies a solid premultiplied BGRA layer. */
 void snip_core_blend_layer(uint32_t *dst, size_t pitch, const uint32_t *src, size_t stride,
@@ -220,7 +190,7 @@ typedef struct {
     int32_t pressed, missing_audio;
     uint64_t file_bytes;
     int32_t other_fps, saved_countdown;
-    bool format_changed, hdr, hdr_available, hdr_requested;
+    bool format_changed;
     int32_t quality, kbps;
     struct {
         uint64_t origin, paused_at, deadline;
@@ -235,7 +205,7 @@ enum {
 enum {
     SNIP_REC_FORMAT = 1, SNIP_REC_FPS, SNIP_REC_AUDIO, SNIP_REC_CURSOR,
     SNIP_REC_CLICK, SNIP_REC_TIMER, SNIP_REC_START, SNIP_REC_CANCEL,
-    SNIP_REC_MUTE, SNIP_REC_PAUSE, SNIP_REC_DISCARD, SNIP_REC_STOP, SNIP_REC_HDR
+    SNIP_REC_MUTE, SNIP_REC_PAUSE, SNIP_REC_DISCARD, SNIP_REC_STOP
 };
 enum {
     SNIP_GUIDE_HIDDEN, SNIP_GUIDE_EDITABLE, SNIP_GUIDE_WAITING, SNIP_GUIDE_RECORDING, SNIP_GUIDE_PAUSED
@@ -246,8 +216,6 @@ snip_rect_t snip_core_record_drag(const snip_record_bar_t *bar, snip_rect_t init
                                   snip_rect_t screen, int32_t edges, int32_t dx, int32_t dy);
 snip_size_t snip_core_record_dimensions(int32_t width, int32_t height, bool gif);
 void snip_core_record_init(snip_record_bar_t *bar, bool as_gif);
-/* Set after choosing the format and whenever the target display changes. */
-void snip_core_record_set_hdr_support(snip_record_bar_t *bar, bool supported);
 /* Control IDs are inputs. These are the only native effects to execute. */
 enum {
     SNIP_FX_IGNORE, SNIP_FX_REDRAW, SNIP_FX_LAYOUT, SNIP_FX_CURSOR,
@@ -284,18 +252,8 @@ int32_t snip_core_record_bar(const snip_record_bar_t *bar, float scale,
 
 /* Floating pin transforms use separate source and destination BGRA buffers. */
 enum { SNIP_PIN_CW = 1, SNIP_PIN_CCW, SNIP_PIN_FLIP_X, SNIP_PIN_FLIP_Y };
-uint64_t snip_core_output_serial(void);
-int32_t snip_core_selection_frame(snip_rect_t *frame);
-bool snip_core_plain_selection(int32_t display, snip_rect_t frame);
-bool snip_core_pin_marks(int32_t display, snip_rect_t frame, uint32_t *pixels, int32_t width, int32_t height);
-bool snip_core_render_hdr_pin(int32_t display, snip_rect_t frame, const uint16_t *source, uint16_t *rgba16f);
-bool snip_core_spanning(void);
-float snip_core_hdr_selection(int32_t display, snip_rect_t frame);
-void snip_core_scrgb_to_sdr(const uint16_t *pixels, uint32_t *bgra, int32_t w, int32_t h, float white);
-void snip_core_pq_to_scrgb(uint16_t *pixels, uint32_t *bgra, int32_t w, int32_t h, float white);
-bool snip_core_hdr_pin_output(const uint16_t *pixels, const uint32_t *bgra, int32_t w, int32_t h, bool copy);
 bool snip_core_pin_transform(uint32_t *dst, const uint32_t *src, int32_t width, int32_t height, uint32_t op);
-float snip_core_pin_zoom(float current, int32_t steps, int32_t longest, float initial_fit);
+float snip_core_pin_zoom(float current, int32_t steps, int32_t longest);
 snip_rect_t snip_core_pin_frame(snip_rect_t view, int32_t width, int32_t height);
 bool snip_core_pin_edit(snip_rect_t frame);
 uint32_t snip_core_pin_key(uint32_t key, uint32_t modifiers);
@@ -314,8 +272,6 @@ bool snip_core_pin_ocr(const uint32_t *pixels, int32_t width, int32_t height);
 #define SNIP_HOTKEY_OCR_COPY 8
 #define SNIP_HOTKEY_LONG 9
 #define SNIP_HOTKEY_WINDOW 10
-#define SNIP_HOTKEY_SIZE 11
-#define SNIP_HOTKEY_RESTORE 12
 typedef struct {
     uint32_t key;
     uint32_t modifiers;
@@ -325,7 +281,7 @@ typedef struct {
     bool pin_top, pin_text, rec_border, rec_cursor;
     bool app_prefix, app_title, ocr_table, capture_gdi;
     int32_t fps, rec_quality, rec_kbps, rec_countdown, rec_format, rec_audio, detect_mode;
-    bool rec_click_fx, rec_toolbar, rec_include_toolbar, hdr_output, ocr_enabled, save_jpeg;
+    bool rec_click_fx, rec_toolbar, hdr_output, ocr_enabled, save_jpeg;
     bool pin_border, pin_shadow, hotkey_priority;
 } snip_settings_t;
 
@@ -348,7 +304,7 @@ bool snip_core_set_block_apps(const char *text);
 bool snip_core_disable_exit_ask(snip_exit_source_t source);
 snip_rect_t snip_core_prefs_field_rect(void);
 /* The visible native text field uses the host action for its setting. */
-enum { SNIP_FIELD_SAVE = 9, SNIP_FIELD_RECORD = 10, SNIP_FIELD_APPS = 16, SNIP_FIELD_SPACE = 30, SNIP_FIELD_VISION = 31 };
+enum { SNIP_FIELD_SAVE = 9, SNIP_FIELD_RECORD = 10, SNIP_FIELD_APPS = 16 };
 uint32_t snip_core_prefs_field(void);
 const char *snip_core_prefs_field_text(void);
 const char *snip_core_last_dir(void);
@@ -416,17 +372,7 @@ void snip_core_stitch_cancel(void);
 
 /* Shared custom-drawn Preferences UI (exact original sniplite style + 320ms ink ripple). */
 /* Optional OCR-2 resource: absent, installed, downloading, failed. */
-enum { SNIP_OCR_TINY, SNIP_OCR_SMALL, SNIP_OCR_KOREAN, SNIP_OCR_SYSTEM, SNIP_OCR_UMI, SNIP_OCR_SPACE, SNIP_OCR_VISION };
-typedef struct { char text[54]; uint16_t port; uint8_t host_len; bool remote; } snip_umi_address_t;
-typedef struct { uint8_t engine, language; bool accurate; uint8_t reserved; snip_umi_address_t umi_ocr_address; } snip_ocr_options_t;
-snip_ocr_options_t snip_core_ocr_options(void);
 void snip_core_ocr_state(int state);
-size_t snip_ocr_payload(uint8_t engine, uint8_t lang, bool accurate, const uint8_t *png, size_t size, uint8_t *out, size_t capacity);
-size_t snip_ocr_reply(uint8_t engine, const uint8_t *json, size_t size, char *out, size_t capacity);
-/* Report asset bytes on the UI thread. Zero total means unknown length.
- * Returns true only when the visible page needs to be repainted. */
-enum { SNIP_DOWNLOAD_OCR, SNIP_DOWNLOAD_BASE, SNIP_DOWNLOAD_UPDATE };
-bool snip_core_download_progress(unsigned kind, uint32_t received, uint32_t total);
 void snip_core_prefs_set_page(uint32_t page_index);
 void snip_core_display_changed(void);
 void snip_core_cancel_capture(void);
@@ -435,7 +381,7 @@ bool snip_core_prefs_render(uint32_t *out_bgra, int32_t width, int32_t height, f
 snip_cursor_t snip_core_prefs_cursor(int32_t x, int32_t y);
 bool snip_core_prefs_hover(int32_t x, int32_t y);
 bool snip_core_prefs_recording_key(void);
-void snip_core_prefs_set_record_support(bool clicks, bool hdr);
+void snip_core_prefs_set_click_support(bool supported);
 uint32_t snip_core_prefs_mouse(snip_pointer_kind_t kind, int32_t x, int32_t y, float wheel_y, double now_ms);
 bool snip_core_prefs_key(uint32_t key, uint32_t modifiers);
 /* Return the pixel rect reserved for the native macOS permissions pane. */

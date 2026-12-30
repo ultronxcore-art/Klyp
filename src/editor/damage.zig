@@ -36,12 +36,12 @@ pub const Damage = struct {
             return .{ .outer = box, .inner = box.inflate(-block) };
         }
         if (a.tool == .text) return .{ .outer = if (a.line_height == 0) area else a.bounds(scale).inflate(@max(8, pad)) };
-        if (a.tool.is_segment() or
+        if (a.tool == .line or a.tool == .arrow or
             ((a.tool == .star or a.tool == .ellipse) and a.fill_style == .outline))
         {
             const sw = a.effective_stroke_px(scale);
             const radius = if (a.tool == .arrow) @max(10, sw * 2.1 + 2) else sw + 3;
-            return .{ .outer = a.bounds(scale).inflate(pad), .shape = .{ .tool = a.tool, .a = a.start, .b = a.end, .bend = a.bend, .pad = @max(pad, @as(i32, @intFromFloat(@ceil(radius)))), .handles = !live and (a.tool == .star or a.tool == .ellipse) } };
+            return .{ .outer = a.bounds(scale).inflate(pad), .shape = .{ .tool = a.tool, .a = a.start, .b = a.end, .pad = @max(pad, @as(i32, @intFromFloat(@ceil(radius)))), .handles = !live and (a.tool == .star or a.tool == .ellipse) } };
         }
         const xy = a.stroke_points.items;
         if (live and xy.len >= 2) {
@@ -57,13 +57,13 @@ pub const Damage = struct {
 
     // A change under a lens also changes its distant display. Append the
     // display separately so the space between the two stays untouched.
-    pub fn patches(self: Damage, area: Rect, selection: Rect, list: *const AnnotationList, out: *Patches) []const Rect {
+    pub fn patches(self: Damage, area: Rect, list: *const AnnotationList, out: *Patches) []const Rect {
         const base = self.direct_patches(area, out);
         if (base.len == 0 or (base.len == 1 and base[0].equals(area))) return base;
         var n = base.len;
         for (list.items.items) |*a| {
             if (a.tool != .lens) continue;
-            const lens = a.lens(selection);
+            const lens = a.lens(area);
             if (lens.display.is_empty()) continue;
             for (base) |r| {
                 if (!r.intersect(lens.sample).is_empty()) break;
@@ -104,7 +104,7 @@ pub const Damage = struct {
     }
 };
 
-const Shape = struct { tool: annotation.ToolKind, a: Point, b: Point, bend: Point = .{}, pad: i32, handles: bool };
+const Shape = struct { tool: annotation.ToolKind, a: Point, b: Point, pad: i32, handles: bool };
 
 fn f(v: i32) f32 {
     return @floatFromInt(v);
@@ -145,11 +145,6 @@ const Grid = struct {
         const r = Rect.from_corners(shape.a, shape.b);
         const pad = shape.pad;
         if (shape.handles) for (annotation.box_handles(r)) |p| self.edge(f(p.x), f(p.y), f(p.x), f(p.y), pad);
-        if (shape.bend.x != 0 or shape.bend.y != 0) {
-            const path = draw.StrokePath.init(shape.a, shape.b, shape.bend);
-            for (path.segments[0..path.count]) |s| self.edge(s.x, s.y, s.end_x, s.end_y, pad + 1);
-            return;
-        }
         switch (shape.tool) {
             .star => {
                 var xy: [20]f32 = undefined;

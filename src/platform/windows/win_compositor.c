@@ -164,17 +164,13 @@ static void composite_rect(win_display_slot_t *slot, snip_rect_t dirty, uint32_t
     size_t width = (size_t)(dirty.right - dirty.left);
     /* The four disjoint dim masks surround the selection. Any one can cover
      * the entire strip, so read and darken it in one pass in that case. */
-    const win_layer_t *canvas = &slot->layers[SNIP_LAYER_CANVAS];
-    const win_layer_t *drag = &slot->layers[SNIP_LAYER_DRAG];
-    bool annotated = (canvas->visible && !empty_rect(intersect_rect(canvas->frame, dirty))) ||
-                     (drag->visible && !empty_rect(intersect_rect(drag->frame, dirty)));
-    int first = SNIP_LAYER_CANVAS;
-    for (int k = SNIP_LAYER_DIM_TOP; !annotated && !slot->rotated && k <= SNIP_LAYER_DIM_RIGHT; k++) {
+    int first = SNIP_LAYER_DIM_TOP;
+    for (int k = first; !slot->rotated && k <= SNIP_LAYER_DIM_RIGHT; k++) {
         const win_layer_t *mask = &slot->layers[k];
         if (mask->visible && mask->opacity == 255 && mask->is_solid && mask->solid_bgra == 0x70000000u &&
             mask->frame.left <= dirty.left && mask->frame.top <= dirty.top &&
             mask->frame.right >= dirty.right && mask->frame.bottom >= dirty.bottom) {
-            first = SNIP_LAYER_FRAME_TOP;
+            first = SNIP_LAYER_CANVAS;
             break;
         }
     }
@@ -184,16 +180,16 @@ static void composite_rect(win_display_slot_t *slot, snip_rect_t dirty, uint32_t
     if (width == stride && width == pitch) { span *= rows; rows = 1; }
     for (size_t i = 0; i < rows; i++) {
         uint32_t *dst = output + i * pitch;
-        if (first == SNIP_LAYER_FRAME_TOP) snip_core_dim_row(dst, base + i * stride, span);
+        if (first == SNIP_LAYER_CANVAS) snip_core_dim_row(dst, base + i * stride, span);
         else memcpy(dst, base + i * stride, span * sizeof(uint32_t));
     }
 
     for (int32_t k = first; k < SNIP_LAYER_COUNT; k++) {
         if (slot->rotated) {
-            if (k >= SNIP_LAYER_DIM_TOP && k <= SNIP_LAYER_DIM_RIGHT) continue;
+            if (k < SNIP_LAYER_CANVAS) continue;
             if (k == SNIP_LAYER_FRAME_TOP) {
-                snip_core_rotation_band(slot->corners, dirty, output, pitch, slot->scale_factor,
-                                        slot->layers[k].solid_bgra & 0xffffff);
+                snip_core_rotation_band(slot->corners, dirty, output, slot->screen_pixels,
+                                        stride, pitch, slot->scale_factor, slot->layers[k].solid_bgra & 0xffffff);
             }
         }
         const win_layer_t *layer = &slot->layers[k];
@@ -252,14 +248,10 @@ static snip_rect_t corner_bounds(const snip_point_t corners[4], int pad) {
     return (snip_rect_t){box.left-pad, box.top-pad, box.right+pad, box.bottom+pad};
 }
 
-static bool cloak(HWND hwnd, BOOL value) {
-    return SUCCEEDED(DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &value, sizeof(value)));
-}
-
 /* A visible no-redirection target cannot reliably acquire a GDI bitmap
  * by changing its style. Keep the input, capture and IME on the original
  * HWND and give software rendering an owned, hit-transparent surface. */
-static bool software_overlay(win_display_slot_t *slot, snip_rect_t full) {
+static bool software_overlay(win_display_slot_t *slot) {
     if (!win_read_pixels(slot)) return false;
     HWND hwnd = slot->overlay_hwnd;
     if (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_NOREDIRECTIONBITMAP) {
@@ -269,44 +261,15 @@ static bool software_overlay(win_display_slot_t *slot, snip_rect_t full) {
         if (!paint) return false;
         slot->paint_hwnd = paint;
         SetWindowLongPtrW(paint, GWLP_USERDATA, (LONG_PTR)slot);
-    }
-
-    /* Keep the frozen GPU scene visible until its replacement contains a
-     * complete frame. Revealing an empty window exposes the live desktop. */
-    if (!slot->staged && IsWindowVisible(hwnd)) {
-        HWND target = slot->paint_hwnd ? slot->paint_hwnd : hwnd;
-        bool cloaked = target != hwnd && cloak(target, TRUE);
-        if (cloaked) ShowWindow(target, SW_SHOWNOACTIVATE);
-        if (!slot->back_dc && (slot->rotated || slot->layers[SNIP_LAYER_CANVAS].visible || slot->layers[SNIP_LAYER_DRAG].visible))
-            win_prepare_backbuffer(slot);
-        if (slot->back_dc) composite_rect(slot, full, slot->back_pixels, slot->pixel_width);
-        if (target != hwnd && !cloaked) ShowWindow(target, SW_SHOWNOACTIVATE);
-        HDC dc = GetDC(target);
-        bool ready = dc && present_rect(slot, dc, full) && GdiFlush();
-        if (dc) ReleaseDC(target, dc);
-        if (!ready) return false;
-        ValidateRect(target, NULL);
-        if (cloaked && !cloak(target, FALSE)) return false;
-        /* GDI completion alone does not mean DWM is displaying the new window. */
-        DwmFlush();
+        if (IsWindowVisible(hwnd)) ShowWindow(paint, SW_SHOWNOACTIVATE);
     }
     win_scene_close(&slot->scene, false);
+    slot->layers[SNIP_LAYER_BACKGROUND].dirty = true;
     return true;
 }
 
-static void remember_layers(win_display_slot_t *slot) {
-    for (int k = 0; k < SNIP_LAYER_COUNT; ++k) {
-        win_layer_t *l = &slot->layers[k];
-        l->prev_visible = l->visible;
-        l->prev_frame = l->frame;
-        l->dirty = false;
-        l->dirty_rect = (snip_rect_t){ 0 };
-    }
-    slot->patch_count = 0;
-}
-
 /* Commit only changed strips. A single bounding box covers almost all of a 4K drag. */
-static bool present_display(win_display_slot_t *slot, bool force_software) {
+static bool present_display(win_display_slot_t *slot) {
     if (slot->read_failed) return false;
     if (!slot->overlay_hwnd || !slot->back_pixels) return true;
     damage_t damage;
@@ -315,12 +278,19 @@ static bool present_display(win_display_slot_t *slot, bool force_software) {
     snip_point_t points[4];
     bool rotated = snip_core_rotation(slot->display_index, points);
     if (slot->scene) {
-        bool presented = !force_software && (!slot->screen_dib || slot->hdr_pixels) && !rotated && win_scene_present(slot);
-        remember_layers(slot);
-        if (presented) return true;
-        slot->rotated = rotated;
-        if (rotated) memcpy(slot->corners, points, sizeof(points));
-        return software_overlay(slot, damage.bounds);
+        if (!rotated && win_scene_present(slot)) {
+            for (int k = 0; k < SNIP_LAYER_COUNT; ++k) {
+                win_layer_t *l = &slot->layers[k];
+                l->prev_visible = l->visible;
+                l->prev_frame = l->frame;
+                l->dirty = false;
+                l->dirty_rect = (snip_rect_t){ 0 };
+            }
+            slot->patch_count = 0;
+            return true;
+        }
+        if (!software_overlay(slot)) return false;
+        add_damage(&damage, damage.bounds);
     }
     if (rotated != slot->rotated || (rotated && memcmp(slot->corners, points, sizeof(points)))) {
         int pad = 2 + (int)(slot->scale_factor * 2);
@@ -351,7 +321,7 @@ static bool present_display(win_display_slot_t *slot, bool force_software) {
     if (!damage.count) return true;
     if (slot->staged || (!slot->editor_dib && !IsWindowVisible(slot->overlay_hwnd))) return true;
     HWND target = slot->paint_hwnd ? slot->paint_hwnd : slot->overlay_hwnd;
-    if (!slot->back_dc && !slot->editor_dib && (rotated || slot->layers[SNIP_LAYER_CANVAS].visible || slot->layers[SNIP_LAYER_DRAG].visible) &&
+    if (!slot->back_dc && !slot->editor_dib && (rotated || slot->layers[SNIP_LAYER_CANVAS].visible) &&
         win_prepare_backbuffer(slot)) {
         damage.rects[0] = damage.bounds;
         damage.count = 1;
@@ -659,7 +629,7 @@ static void paste_annotation_text(HWND hwnd) {
 /* Keep one empty window for F1. The message-only daemon cannot receive
  * Explorer's top-level TaskbarCreated broadcast. */
 static void create_capture_window(HINSTANCE instance, int i) {
-    HWND hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, OVERLAY_CLASS, L"sniplite",
+    HWND hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, OVERLAY_CLASS, L"Klyp",
                                      WS_POPUP, 0, 0, 1, 1, NULL, NULL, instance, NULL);
     capture_windows[i] = hwnd;
     if (!i && hwnd && taskbar_created)
@@ -898,7 +868,7 @@ bool win_overlay_register_class(HINSTANCE instance) {
 static HWND gpu_window(int i) {
     if (!gpu_windows[i])
         gpu_windows[i] = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
-                                         OVERLAY_CLASS, L"sniplite", WS_POPUP, 0, 0, 1, 1,
+                                         OVERLAY_CLASS, L"Klyp", WS_POPUP, 0, 0, 1, 1,
                                          NULL, NULL, GetModuleHandleW(NULL), NULL);
     return gpu_windows[i];
 }
@@ -954,8 +924,12 @@ void win_overlay_prime(const RECT *bounds, int n, HWND *windows) {
 
 /* Let DWM allocate the first window in parallel with the GDI readback.
  * If cloaking is unavailable, keep it hidden until after the capture. */
+static bool cloak(HWND hwnd, BOOL value) {
+    return SUCCEEDED(DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &value, sizeof(value)));
+}
+
 void win_overlay_stage(win_display_slot_t *slot) {
-    HWND capture_window = capture_windows[slot->display_index];
+    HWND capture_window = capture_windows[0];
     if (!capture_window || !cloak(capture_window, TRUE)) return;
     slot->staged = true;
     slot->overlay_hwnd = capture_window;
@@ -1002,7 +976,7 @@ bool win_overlay_open(win_context_t *win) {
                 return false;
         } else {
             DWORD style = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | (layered ? WS_EX_LAYERED : 0);
-            hwnd = CreateWindowExW(style, OVERLAY_CLASS, L"sniplite", WS_POPUP, x, y,
+            hwnd = CreateWindowExW(style, OVERLAY_CLASS, L"Klyp", WS_POPUP, x, y,
                                     slot->pixel_width, slot->pixel_height, NULL, NULL, win->instance, NULL);
             if (!hwnd) return false;
             if (!layered) capture_windows[i] = hwnd;
@@ -1023,10 +997,17 @@ static void hide_overlay(win_display_slot_t *slot) {
     if (slot->overlay_hwnd) ShowWindow(slot->overlay_hwnd, SW_HIDE);
 }
 
-/* Leave the frozen scene in place while the modal dialog handles input. */
+/* Keep the frozen frame while the shell runs its nested dialog loop.
+ * A successful save goes straight to win_overlay_close. */
 void win_save_panel(void *ctx, bool opening) {
-    (void)ctx;
+    win_context_t *win = ctx;
     dialog_open = opening;
+    if (opening) {
+        for (int i = 0; i < win->display_count; ++i) hide_overlay(&win->slots[i]);
+    } else {
+        win->first_frame = true;
+        win_layer_commit(win);
+    }
 }
 
 /* Always return focus on hide. A cloaked window left by a failed capture
@@ -1060,18 +1041,7 @@ void win_overlay_release(win_display_slot_t *slot) {
     DestroyWindow(hwnd);
 }
 
-static void close_shades(win_context_t *win) {
-    while (win->shade_count) {
-        int i = --win->shade_count;
-        HWND hwnd = win->shades[i].hwnd;
-        ShowWindow(hwnd, SW_HIDE);
-        win_scene_close(&win->shades[i].scene, false);
-        DestroyWindow(hwnd);
-    }
-}
-
 void win_overlay_close(win_context_t *win) {
-    close_shades(win);
     dialog_open = false;
     if (win->picker_popup) DestroyWindow(win->picker_popup);
     win->picker_popup = NULL;
@@ -1139,16 +1109,7 @@ void win_layer_upload_dirty(void *ctx,
         layer->width = full_width;
         layer->height = full_height;
         layer->is_solid = false;
-        if (!layer->dirty) {
-            snip_rect_t patch = intersect_rect(dirty_rect, full);
-            /* Repeated BeginDraw/EndDraw on one DirectComposition surface can
-             * stall the drag. The retained canvas has valid pixels in the gaps.
-             * Keep the individual strips for software painting. */
-            if (slot->scene && slot->patch_count)
-                slot->patches[0] = union_rect(slot->patches[0], patch);
-            else
-                slot->patches[slot->patch_count++] = patch;
-        }
+        if (!layer->dirty) slot->patches[slot->patch_count++] = intersect_rect(dirty_rect, full);
         return;
     }
     if (layer->width != full_width || layer->height != full_height || layer->pixels == NULL) {
@@ -1191,22 +1152,11 @@ void win_layer_set_box(void *ctx,
     layer->visible = visible;
 }
 
-/* If the bands are already visible, publish the frozen frame, border
- * and magnifier together. Otherwise show the selection before readback. */
-void win_preview_selection(win_display_slot_t *slot) {
-    if (!win_scene_previewing(slot->scene)) {
-        if (!win_scene_present(slot) || !win_scene_commit(slot->scene)) return;
-        remember_layers(slot);
-    }
-    if (SetForegroundWindow(slot->overlay_hwnd)) SetFocus(slot->overlay_hwnd);
-}
-
 /* Present all updated retained layers across monitors. */
 void win_layer_commit(void *ctx) {
     win_context_t *win = (win_context_t *)ctx;
     for (int32_t i = 0; i < win->display_count; i++) {
-        win_display_slot_t *slot = &win->slots[i];
-        if ((slot->probe && !win_finish_probe(slot)) || !present_display(slot, false)) {
+        if (!present_display(&win->slots[i])) {
             snip_core_cancel_capture();
             return;
         }
@@ -1217,7 +1167,7 @@ void win_layer_commit(void *ctx) {
         for (int j = 0; j < win->display_count; ++j) {
             win_display_slot_t *slot = &win->slots[j];
             if (!slot->scene) continue;
-            if (!present_display(slot, true)) {
+            if (!software_overlay(slot) || !present_display(slot)) {
                 snip_core_cancel_capture();
                 return;
             }
@@ -1269,11 +1219,10 @@ void win_layer_commit(void *ctx) {
         }
     }
     if (win->first.ready) win->first.painted = win_now_ms(ctx);
-    close_shades(win);
     /* Read back while focus changes. Map on demand for the first pixel
      * outside the cached tile, for software painting, or for export. */
     for (int i = 0; i < win->display_count; ++i) win_queue_pixels(&win->slots[i]);
-    if (GetFocus() != focus && SetForegroundWindow(focus)) SetFocus(focus);
+    if (SetForegroundWindow(focus)) SetFocus(focus);
     win_confirm_capture_focus(focus, true);
     ScreenToClient(focus, &pt);
     SendMessageW(focus, WM_SETCURSOR, (WPARAM)focus, MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));

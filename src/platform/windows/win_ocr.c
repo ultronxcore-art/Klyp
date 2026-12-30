@@ -11,8 +11,7 @@ typedef struct win_ocr_job {
     void *user_data;
     uint32_t *pixels;
     int32_t width, height;
-    bool table, notify;
-    snip_ocr_options_t options;
+    bool table;
     char *text;
     size_t length;
     LONG done;
@@ -87,7 +86,7 @@ static HRESULT offline_recognize(win_ocr_job_t *job) {
     offline_lines_t *lines = calloc(1, sizeof(*lines));
     if (!lines) return E_OUTOFMEMORY;
     HRESULT hr = E_FAIL;
-    if (win_ocr_offline(job->options.engine, job->pixels, job->width, job->height, collect_line, lines) && !lines->failed) {
+    if (win_ocr_offline(job->pixels, job->width, job->height, collect_line, lines) && !lines->failed) {
         bool table = job->table && lines->count > 1 && lines->count <= 1024;
         hr = lines->count ? format_lines(job, lines->texts, lines->lens, lines->rects, lines->count,
                                          lines->total + 1, table) : S_FALSE;
@@ -101,7 +100,7 @@ static HRESULT offline_recognize(win_ocr_job_t *job) {
  * Run it in a short-lived copy of this EXE. One unnamed mapping holds the
  * pixels and, on success, the UTF-8 result. No image is written to disk. */
 typedef struct {
-    DWORD width, height, table, length, model;
+    DWORD width, height, table, length;
 } exchange_t;
 
 static size_t exchange_size(int width, int height) {
@@ -116,7 +115,6 @@ static struct {
     HANDLE map, request, result, process;
     exchange_t *info;
     size_t size;
-    unsigned model;
 } worker;
 
 int win_ocr_child(const char *handle) {
@@ -137,9 +135,7 @@ int win_ocr_child(const char *handle) {
         region.RegionSize < sizeof(*info) + 65536) return 1;
     /* A shortcut can start the worker while the user is still choosing
      * the region. No desktop pixels leave the host until mouse-up. */
-    unsigned model = info->model;
-    if (model > SNIP_OCR_KOREAN) return 1;
-    if (request && !win_ocr_offline(model, NULL, 0, 0, NULL, NULL)) return 1;
+    if (request && !win_ocr_offline(NULL, 0, 0, NULL, NULL)) return 1;
     do {
         if (request && WaitForSingleObject(request, OCR_IDLE + 5000) != WAIT_OBJECT_0) break;
         int w = info->width, h = info->height;
@@ -147,7 +143,6 @@ int win_ocr_child(const char *handle) {
         if (w <= 0 || h <= 0 || (int64_t)w * h > (1 << 28) || exchange_size(w, h) > region.RegionSize)
             return 1;
         win_ocr_job_t job = {.pixels = (uint32_t *)(info + 1), .width = w, .height = h, .table = !!info->table};
-        job.options.engine = (uint8_t)model;
         if (FAILED(offline_recognize(&job)) || job.length > region.RegionSize - sizeof(*info)) return 1;
         if (job.length) memcpy(info + 1, job.text, job.length);
         info->length = (DWORD)job.length;
@@ -157,19 +152,7 @@ int win_ocr_child(const char *handle) {
     return 0;
 }
 
-/* The UI owns the mapping. Only process startup runs in parallel with
- * selection, and must finish before the handles can be reused or freed. */
-static PTP_WORK warmup;
-
-static void finish_warmup(void) {
-    if (!warmup) return;
-    WaitForThreadpoolWorkCallbacks(warmup, FALSE);
-    CloseThreadpoolWork(warmup);
-    warmup = NULL;
-}
-
 static void release_worker(bool wait) {
-    finish_warmup();
     if (worker.process) {
         worker.info->width = 0;
         SetEvent(worker.request);
@@ -235,34 +218,28 @@ static HRESULT run_offline(win_ocr_job_t *job) {
     job->text[job->length] = 0;
     return S_OK;
 }
-#include "ocr/system.h"
-#include "ocr/online.h"
-
 static void CALLBACK ocr_worker(PTP_CALLBACK_INSTANCE instance, void *context) {
     (void)instance;
     win_ocr_job_t *job = (win_ocr_job_t *)context;
     HWND daemon = job->daemon;
-    job->status = job->options.engine == SNIP_OCR_SYSTEM ? system_recognize(job) :
-                  job->options.engine >= SNIP_OCR_UMI ? online_recognize(job) : run_offline(job);
+    job->status = run_offline(job);
     InterlockedExchange(&job->done, 1);
     PostMessageW(daemon, WM_OCR_READY, 0, 0);
 }
 
-static const win_ocr_job_t *recognizing;
+static bool recognizing;
 
 static void CALLBACK ocr_timer(HWND hwnd, UINT msg, UINT_PTR id, DWORD time) {
     (void)msg; (void)time;
     /* KillTimer cannot retract a callback already queued on the UI thread. */
-    if ((recognizing != NULL) != (id == OCR_HINT) || (recognizing && !recognizing->notify)) return;
+    if (recognizing != (id == OCR_HINT)) return;
     KillTimer(hwnd, id);
     win_label_t text;
     if (id == OCR_HINT) win_ocr_notice(win_label(text, WL_RECOGNIZING_TEXT), 0);
     else release_worker(false);
 }
 
-static bool reserve_worker(size_t size, unsigned model) {
-    finish_warmup();
-    if (worker.model != model) release_worker(false);
+static bool reserve_worker(size_t size) {
     if (worker.size < size || (worker.process && WaitForSingleObject(worker.process, 0) != WAIT_TIMEOUT))
         release_worker(false);
     if (!worker.info) {
@@ -274,28 +251,14 @@ static bool reserve_worker(size_t size, unsigned model) {
         if (worker.map && worker.request && worker.result)
             worker.info = MapViewOfFile(worker.map, FILE_MAP_WRITE, 0, 0, worker.size);
     }
-    if (worker.info) worker.info->model = worker.model = model;
     return worker.info != NULL;
 }
 
-static void CALLBACK start_worker(PTP_CALLBACK_INSTANCE instance, void *ctx, PTP_WORK work) {
-    (void)instance;
-    (void)ctx;
-    (void)work;
-    launch_worker(); /* A failed warmup is retried by run_offline. */
-}
-
 void win_ocr_prepare(win_context_t *win) {
-    if (win->ocr_job || warmup || worker.process || !snip_core_is_capturing()) return;
-    unsigned model = snip_core_ocr_options().engine;
-    if (model >= SNIP_OCR_SYSTEM || !win_ocr_model_ready(model)) return;
-    if (!reserve_worker(4 * 1024 * 1024, model) ||
-        !SetTimer(win->daemon_hwnd, OCR_TIMER, OCR_IDLE, ocr_timer)) {
-        win_ocr_stop();
-        return;
-    }
-    warmup = CreateThreadpoolWork(start_worker, NULL, NULL);
-    if (warmup) SubmitThreadpoolWork(warmup);
+    if (win->ocr_job || worker.process || !snip_core_is_capturing()) return;
+    if (!win_ocr_packed() && !win_ocr_installed()) return;
+    if (!reserve_worker(4 * 1024 * 1024) || FAILED(launch_worker()) ||
+        !SetTimer(win->daemon_hwnd, OCR_TIMER, OCR_IDLE, ocr_timer)) win_ocr_stop();
 }
 
 /* Copy before returning: the Zig selection is released immediately after dispatch. */
@@ -319,37 +282,29 @@ bool win_ocr_recognize_async(void *ctx,
     job->height = h;
     size_t size = exchange_size(w, h);
     if (size > (1u << 30) + sizeof(exchange_t)) { free(job); return false; }
-    job->notify = snip_core_notices_enabled();
-    if (job->notify) win_notice_anchor();
-    job->options = snip_core_ocr_options();
-    if (!win_ocr_model_ready(job->options.engine)) {
+    win_notice_anchor();
+    if (!worker.process && !win_ocr_packed() && !win_ocr_installed()) {
         win_label_t text;
-        if (job->notify) win_ocr_notice(win_label(text, WL_INSTALL_OCR_IN_PREFERENCES_FIRST), 3000);
+        win_ocr_notice(win_label(text, WL_INSTALL_OCR_IN_PREFERENCES_FIRST), 3000);
         free(job);
         return false;
     }
     KillTimer(job->daemon, OCR_TIMER);
-    if (job->options.engine >= SNIP_OCR_SYSTEM) {
-        release_worker(false);
-        job->pixels = malloc((size_t)w * h * sizeof(*px));
-    } else if (reserve_worker(size, job->options.engine)) {
-        *worker.info = (exchange_t){w, h, job->table, 0, job->options.engine};
+    if (reserve_worker(size)) {
+        *worker.info = (exchange_t){w, h, job->table, 0};
         job->view = worker.info;
         job->pixels = (uint32_t *)(worker.info + 1);
-    }
-    if (job->pixels) {
         for (int32_t y = 0; y < h; y++) {
             memcpy(job->pixels + (size_t)y * w, px + (size_t)y * stride, (size_t)w * 4);
         }
         if (TrySubmitThreadpoolCallback(ocr_worker, job, NULL)) {
             win->ocr_job = job;
-            recognizing = job;
-            if (job->notify) SetTimer(job->daemon, OCR_HINT, 160, ocr_timer);
+            recognizing = true;
+            SetTimer(job->daemon, OCR_HINT, 160, ocr_timer);
             return true;
         }
     }
     win_ocr_stop();
-    if (!job->view) free(job->pixels);
     free(job);
     return false;
 }
@@ -359,30 +314,20 @@ void win_ocr_complete(win_context_t *win) {
     win_ocr_job_t *job = win->ocr_job;
     if (!job || !InterlockedCompareExchange(&job->done, 0, 1)) return;
     win->ocr_job = NULL;
-    recognizing = NULL;
+    recognizing = false;
     bool panel = snip_core_ocr_pending();
     bool ok = SUCCEEDED(job->status) && job->length != 0;
-    if (job->notify) {
-        KillTimer(job->daemon, OCR_HINT);
-        win_ocr_notice(NULL, 0);
-    }
-    if (!job->view) free(job->pixels);
-    else if (FAILED(job->status)) win_ocr_stop();
+    KillTimer(job->daemon, OCR_HINT);
+    win_ocr_notice(NULL, 0);
+    if (FAILED(job->status)) win_ocr_stop();
     else if (!SetTimer(job->daemon, OCR_TIMER, OCR_IDLE, ocr_timer)) win_ocr_stop();
-    int previous = snip_core_command_notices(job->notify);
     win->ocr_delivering = true;
     job->callback(ok ? job->text : "", job->length, ok, job->user_data);
     win->ocr_delivering = false;
-    snip_core_command_notices(previous);
-    if (job->notify && !ok && (!panel || FAILED(job->status))) {
+    if (!ok && (!panel || FAILED(job->status))) {
         win_label_t text;
-        unsigned engine = job->options.engine;
-        unsigned message = !FAILED(job->status) ? WL_NO_TEXT_WAS_RECOGNIZED :
-                           engine == SNIP_OCR_SYSTEM ? WL_CHECK_THE_OCR_LANGUAGE_PACK :
-                           engine == SNIP_OCR_UMI ? WL_CHECK_THE_UMI_OCR_SERVICE :
-                           engine >= SNIP_OCR_SPACE ? WL_CHECK_THE_OCR_SERVICE_AND_API_KEY :
-                           WL_OCR_FAILED_CHECK_THE_OCR_FILES;
-        win_ocr_notice(win_label(text, message), 2200);
+        win_ocr_notice(win_label(text, FAILED(job->status) ? WL_OCR_FAILED_CHECK_THE_OCR_FILES :
+                                                         WL_NO_TEXT_WAS_RECOGNIZED), 2200);
     }
     free(job->text);
     free(job);

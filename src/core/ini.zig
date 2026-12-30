@@ -13,8 +13,7 @@ const Text = []const u8;
 const eq = std.ascii.eqlIgnoreCase;
 const bom = "\xef\xbb\xbf";
 
-const languages = [_]Text{ "auto", "en", "zh-CN", "zh-TW", "ja", "ko", "fr", "de", "es" };
-const ocr_engines = [_]Text{ "tiny", "small", "korean", "system", "umi", "space", "vision" };
+const languages = [_]Text{ "auto", "en", "fr", "de", "es" };
 const themes = [_]Text{ "auto", "light", "dark" };
 const detects = [_]Text{ "controls", "windows", "elements" };
 const formats = config.RecFormat.names;
@@ -24,15 +23,15 @@ const patterns = [_]Text{ "solid", "dashed", "dotted" };
 const shapes = [_]Text{ "rectangle", "ellipse", "star" };
 const shape_ids = [_]u8{ 1, 2, 12 };
 const filenames = [_]Text{
-    "sniplite_yyyy-MM-dd_HH-mm-ss",   "sniplite_yyyyMMdd_HHmmss",
+    "Klyp_yyyy-MM-dd_HH-mm-ss",       "Klyp_yyyyMMdd_HHmmss",
     "Screenshot_yyyy-MM-dd_HH-mm-ss", "Screenshot_yyyyMMdd_HHmmss",
     "yyyy-MM-dd_HH-mm-ss",            "yyyyMMdd_HHmmss",
     "yyyyMMddHHmmss",
 };
 const hotkeys = [config.HOTKEY_COUNT]Text{
-    "hotkey",        "copy_hotkey",   "quick_hotkey",   "pin_hotkey",      "toggle_hotkey",
-    "pick_hotkey",   "record_hotkey", "ocr_hotkey",     "ocr_copy_hotkey", "long_hotkey",
-    "window_hotkey", "size_hotkey",   "restore_hotkey",
+    "hotkey",        "copy_hotkey",   "quick_hotkey", "pin_hotkey",      "toggle_hotkey",
+    "pick_hotkey",   "record_hotkey", "ocr_hotkey",   "ocr_copy_hotkey", "long_hotkey",
+    "window_hotkey",
 };
 
 const Key = enum(u8) {
@@ -42,9 +41,7 @@ const Key = enum(u8) {
     autostart,
     auto_update,
     open_capture,
-    mcp_enabled,
     save_dir,
-    quick_save_selection,
     also_save,
     double_click_copy,
     file_name,
@@ -62,14 +59,11 @@ const Key = enum(u8) {
     pin_text,
     pin_border,
     pin_shadow,
-    keep_history,
-    cache_history_on_disk,
     rec_dir,
     rec_previous,
     last_dir,
     block_apps,
     rec_format,
-    rec_hdr,
     rec_fps,
     rec_quality,
     rec_kbps,
@@ -79,13 +73,8 @@ const Key = enum(u8) {
     rec_audio,
     rec_click_fx,
     rec_toolbar,
-    rec_include_toolbar,
     color_hex,
     picker_live,
-    ocr_engine,
-    umi_ocr_address,
-    ocr_language,
-    ocr_accurate,
     ocr_enabled,
     ocr_preserve_table,
     hotkey_priority,
@@ -103,17 +92,14 @@ const Key = enum(u8) {
     tool_text_outline_color,
 };
 const flags = [_]struct { Key, Text }{
-    .{ .tray, "show_tray_icon" },                     .{ .autostart, "autostart" },                      .{ .auto_update, "auto_update" },
-    .{ .open_capture, "open_capture_on_launch" },     .{ .also_save, "also_save_on_copy" },              .{ .double_click_copy, "auto_copy_on_double_click" },
-    .{ .app_name, "app_name_prefix" },                .{ .rotate, "rotate_selection" },                  .{ .remember_tools, "remember_tools" },
-    .{ .hdr_output, "hdr_output" },                   .{ .pin_top, "pin_always_on_top" },                .{ .pin_text, "pin_text_enabled" },
-    .{ .pin_border, "pin_border" },                   .{ .pin_shadow, "pin_shadow" },                    .{ .rec_border, "rec_border" },
-    .{ .rec_cursor, "rec_cursor" },                   .{ .rec_click_fx, "rec_click_fx" },                .{ .rec_toolbar, "rec_toolbar" },
-    .{ .rec_include_toolbar, "rec_include_toolbar" }, .{ .color_hex, "picker_hex_default" },             .{ .picker_live, "picker_live" },
-    .{ .ocr_accurate, "ocr_accurate" },               .{ .ocr_enabled, "ocr_enabled" },                  .{ .hotkey_priority, "hotkey_priority" },
-    .{ .ocr_preserve_table, "ocr_preserve_table" },   .{ .mcp_enabled, "mcp_enabled" },                  .{ .cache_history_on_disk, "cache_history_on_disk" },
-    .{ .keep_history, "keep_history" },               .{ .block_fullscreen, "yield_hotkey_fullscreen" }, .{ .quick_save_selection, "quick_save_selection" },
-    .{ .rec_hdr, "rec_hdr" },
+    .{ .tray, "show_tray_icon" },                   .{ .autostart, "autostart" },                      .{ .auto_update, "auto_update" },
+    .{ .open_capture, "open_capture_on_launch" },   .{ .also_save, "also_save_on_copy" },              .{ .double_click_copy, "auto_copy_on_double_click" },
+    .{ .app_name, "app_name_prefix" },              .{ .rotate, "rotate_selection" },                  .{ .remember_tools, "remember_tools" },
+    .{ .hdr_output, "hdr_output" },                 .{ .pin_top, "pin_always_on_top" },                .{ .pin_text, "pin_text_enabled" },
+    .{ .pin_border, "pin_border" },                 .{ .pin_shadow, "pin_shadow" },                    .{ .rec_border, "rec_border" },
+    .{ .rec_cursor, "rec_cursor" },                 .{ .rec_click_fx, "rec_click_fx" },                .{ .rec_toolbar, "rec_toolbar" },      .{ .color_hex, "picker_hex_default" },
+    .{ .picker_live, "picker_live" },               .{ .ocr_enabled, "ocr_enabled" },                  .{ .hotkey_priority, "hotkey_priority" },
+    .{ .ocr_preserve_table, "ocr_preserve_table" }, .{ .block_fullscreen, "yield_hotkey_fullscreen" },
 };
 const hk = std.meta.fieldNames(Key).len;
 const bind = hk + hotkeys.len;
@@ -214,24 +200,7 @@ fn style_bit(key: Key) u8 {
     };
 }
 
-// Unavailable settings survive round trips through another edition.
-fn available(id: usize) bool {
-    const features = @import("features");
-    if (features.update or id >= swatch) return true;
-    if (id >= bind) return config.editor_available(id - bind);
-    if (id >= hk) return config.global_available(id - hk);
-    const key: Key = @fromBackingInt(@intCast(id));
-    return switch (key) {
-        .rec_dir, .rec_previous, .rec_format, .rec_hdr, .rec_fps, .rec_quality, .rec_kbps, .rec_countdown, .rec_border, .rec_cursor, .rec_audio, .rec_click_fx, .rec_toolbar, .rec_include_toolbar => features.record,
-        .ocr_engine, .umi_ocr_address, .ocr_accurate, .ocr_language, .ocr_enabled, .ocr_preserve_table => features.ocr,
-        .mcp_enabled => features.mcp,
-        .auto_update => features.update,
-        else => true,
-    };
-}
-
 fn apply(cfg: *Config, id: u8, value: Text, preview: bool) void {
-    if (!available(id)) return;
     if (id >= swatch or id == @backingInt(Key.tool_text_outline_color)) {
         const rgb = if (value.len == 7 and value[0] == '#') value[1..] else value;
         if ((!preview and rgb.len != 6) or rgb.len > 6) return;
@@ -266,10 +235,6 @@ fn apply(cfg: *Config, id: u8, value: Text, preview: bool) void {
         }
         return;
     }
-    if (@import("features").ocr and key == .umi_ocr_address) {
-        cfg.umi_ocr_address = config.UmiAddress.parse(value) orelse .{};
-        return;
-    }
     if (value.len == 0 or value.len >= 64) return;
     inline for (flags) |flag| if (key == flag[0]) {
         @field(cfg, flag[1]) = boolean(value, preview);
@@ -289,8 +254,6 @@ fn apply(cfg: *Config, id: u8, value: Text, preview: bool) void {
                 cfg.exit_ask = @fromBackingInt((@backingInt(cfg.exit_ask) & ~mask) | if (boolean(value, false)) mask else 0);
             }
         },
-        .ocr_engine => cfg.ocr_engine = choice(value, &ocr_engines, preview) orelse return,
-        .ocr_language => cfg.ocr_language = choice(value, &languages, preview) orelse return,
         .detect => cfg.detect_mode = @fromBackingInt(choice(value, &detects, preview) orelse return),
         .capture => cfg.capture_gdi = if (preview) boolean(value, true) else eq(value, "gdi"),
         .image_format => cfg.default_format = if (eq(value, "jpg") or eq(value, "jpeg") or eq(value, "1")) .jpeg else .png,
@@ -360,7 +323,6 @@ fn digit(b: bool) Text {
 }
 
 fn render(cfg: *const Config, id: usize, buf: *[32]u8) ?Text {
-    if (!available(id)) return null;
     if (id >= swatch or id == @backingInt(Key.tool_text_outline_color)) {
         const color = if (id >= swatch) cfg.palette[id - swatch] else cfg.text_outline_color;
         buf[0..6].* = @import("../graphics/pixel.zig").hex_rgb(color);
@@ -390,9 +352,6 @@ fn render(cfg: *const Config, id: usize, buf: *[32]u8) ?Text {
         .app_title => digit(cfg.app_title_mode != 0),
         .exit_ask => digit(@backingInt(cfg.exit_ask) & 1 != 0),
         .exit_ask_right => digit(@backingInt(cfg.exit_ask) & 2 != 0),
-        .ocr_engine => ocr_engines[cfg.ocr_engine],
-        .umi_ocr_address => if (!@import("features").ocr or eq(cfg.umi_ocr_address.slice(), config.UmiAddress.default_text)) null else cfg.umi_ocr_address.slice(),
-        .ocr_language => languages[cfg.ocr_language],
         .detect => detects[@intCast(@backingInt(cfg.detect_mode))],
         .capture => if (cfg.capture_gdi) "gdi" else "dxgi",
         .image_format => if (cfg.default_format == .jpeg) "jpg" else "png",
@@ -492,8 +451,6 @@ const Entry = struct {
 const Entries = struct {
     values: [count]?Text = @splat(null),
     order: [count]u8 = undefined,
-    repair: [config.HOTKEY_COUNT]bool = @splat(false),
-    legacy_history: bool = false,
     len: usize = 0,
 
     fn load(self: *Entries, cfg: *Config, section: Text, preview: bool) void {
@@ -501,7 +458,6 @@ const Entries = struct {
         var lines = Lines{ .text = section };
         while (lines.next()) |line| {
             const entry = Entry.read(line) orelse continue;
-            if (eq(entry.key, "save_history")) self.legacy_history = true;
             if (quick == null and eq(entry.key, "quick_dir")) quick = entry.value;
             const id = (if (preview) preview_key(entry.key) else key_id(entry.key)) orelse continue;
             if (self.values[id] != null) continue;
@@ -509,34 +465,13 @@ const Entries = struct {
             self.order[self.len] = id;
             self.len += 1;
         }
-        if (!preview) cfg.auto_update = @import("features").update;
+        if (!preview) cfg.auto_update = true;
         if (self.values[@backingInt(Key.save_dir)] == null) {
             if (quick) |path| _ = cfg.set_dir(false, path);
         }
         for (self.values, 0..) |value, i| {
             if (value) |v| apply(cfg, @intCast(i), v, preview);
         }
-        // Resolve old empty bindings after reading all slots, independent of file order.
-        for (0..config.HOTKEY_COUNT) |slot| {
-            if (!config.HotkeySlot.required(slot)) continue;
-            const saved = config.Hotkey.parse(self.values[hk + slot] orelse "");
-            self.repair[slot] = saved == null or saved.?.key == 0;
-            for (0..config.HOTKEY_COUNT) |other| {
-                if (!config.global_available(other) or config.HotkeySlot.required(other)) continue;
-                if (std.mem.eql(u8, cfg.hotkey_slice(slot), cfg.hotkey_slice(other))) {
-                    cfg.set_hotkey(other, "None");
-                    self.repair[other] = true;
-                }
-            }
-        }
-    }
-
-    // Persist repairs on the next normal save without overwriting unrelated disk edits.
-    fn replacement(self: *const Entries, cfg: *const Config, old: *const Config, disk: *const Config, id: usize, tmp: *[32]u8) ?Text {
-        if (id >= hk and id < bind and self.repair[id - hk] and
-            std.mem.eql(u8, cfg.hotkey_slice(id - hk), disk.hotkey_slice(id - hk)))
-            return render(cfg, id, tmp);
-        return changed(cfg, old, id, tmp);
     }
 };
 
@@ -572,22 +507,6 @@ const Output = struct {
         if (value.len > self.buf.len - self.len) return error.NoSpaceLeft;
         @memcpy(self.buf[self.len..][0..value.len], value);
         self.len += value.len;
-    }
-
-    // The retired exit setting must never choose the temporary storage mode.
-    fn drop_legacy_history(self: *Output, start: usize) void {
-        var lines = Lines{ .text = self.buf[start..self.len] };
-        self.len = start;
-        while (true) {
-            const pos = lines.pos;
-            const line = lines.next() orelse break;
-            if (Entry.read(line)) |entry| {
-                if (eq(entry.key, "save_history")) continue;
-            }
-            const raw = lines.text[pos..lines.pos];
-            std.mem.copyForwards(u8, self.buf[self.len..][0..raw.len], raw);
-            self.len += raw.len;
-        }
     }
 
     fn newline(self: *Output, eol: Text) !void {
@@ -631,7 +550,7 @@ pub fn merge(cfg: *const Config, baseline: ?*const Config, original: Text, buf: 
     if (s.kind == .sniplite) {
         var start = s.preamble;
         for (entries.order[0..entries.len]) |id| {
-            const value = entries.replacement(cfg, old, &disk, id, &tmp) orelse continue;
+            const value = changed(cfg, old, id, &tmp) orelse continue;
             const raw = entries.values[id].?;
             const pos = @intFromPtr(raw.ptr) - @intFromPtr(text.ptr);
             try out.add(text[start..pos]);
@@ -639,7 +558,6 @@ pub fn merge(cfg: *const Config, baseline: ?*const Config, original: Text, buf: 
             start = pos + raw.len;
         }
         try out.add(text[start..s.end]);
-        if (entries.legacy_history) out.drop_legacy_history(prefix + s.start - s.preamble);
     } else {
         // Import the numeric preview once. Only its known keys are replaced.
         try out.add(text[s.preamble..if (s.kind == .preview) s.header else s.end]);
@@ -652,9 +570,7 @@ pub fn merge(cfg: *const Config, baseline: ?*const Config, original: Text, buf: 
                 const start = lines.pos;
                 const line = lines.next() orelse break;
                 if (Entry.read(line)) |entry| {
-                    if (preview_key(entry.key)) |id| {
-                        if (available(id)) continue;
-                    }
+                    if (preview_key(entry.key) != null) continue;
                 }
                 try out.add(lines.text[start..lines.pos]);
             }
@@ -665,7 +581,7 @@ pub fn merge(cfg: *const Config, baseline: ?*const Config, original: Text, buf: 
         const source = if (s.kind == .preview and baseline != null and changed(cfg, old, id, &tmp) == null) &disk else cfg;
         if (s.kind != .sniplite and id >= bind and id < swatch and
             std.meta.eql(source.editor_keys[id - bind], config.DEFAULT_EDITOR_KEYS[id - bind])) continue;
-        const value = (if (s.kind == .sniplite) entries.replacement(cfg, old, &disk, id, &tmp) else render(source, id, &tmp)) orelse continue;
+        const value = (if (s.kind == .sniplite) changed(cfg, old, id, &tmp) else render(source, id, &tmp)) orelse continue;
         try out.newline(eol);
         try out.add(name_at(id));
         try out.add("=");

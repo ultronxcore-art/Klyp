@@ -16,21 +16,7 @@ The selection OCR panel uses the same revision check expected of other integrati
 
 SDR is the default. The host supplies BGRA pixels for the editor and optionally a linear RGBA16F source with its own stride. HDR capture retains that source until export or cancellation. The HDR encoder samples the original crop and rotation, composites the annotation layer, then writes an RGB16 PNG with full-range BT.2020 primaries and PQ transfer (cICP 9, 16, 0, 1). The SDR preview is never relabeled as HDR.
 
-Clipboard consumers may select the SDR image even when an HDR PNG is present. A selection spanning displays uses one highlight curve for its SDR rendition. The Mac host maps the composited crop with Core Graphics. Without an HDR source, both file and clipboard output stay SDR. A failed HDR encoding is an error.
-
-Pins retain linear highlights independently of the export preference. Color sampling and scrolling captures use SDR. Recording has a separate HDR preference and defaults to SDR. On supported displays and encoders, MP4 can use 10-bit HEVC with BT.2020 primaries and PQ transfer. If HDR cannot start, the recorder retries in SDR without changing the saved preference. Mac HDR capture and recording require the native arm64 build on Apple silicon, macOS 15 or later and an HDR display.
-
-## Session history
-
-Screenshots and closed pins share up to 24 entries. History stores BGRA or linear RGBA16F with its reference white and any original text. By default each entry uses a temporary file, with a shared 1 GiB disk limit. Only the requested image is read back. macOS unlinks files on creation. Windows uses exclusive delete-on-close handles and removes stale slots at startup. Neither host reloads previous sessions. Startup also removes the previous INI history file and its staging file, even when history is disabled.
-
-The UI publishes each entry before a single background writer saves its pixels. While a write is pending, paging reads the in-memory source. The writer releases that source only after the complete file is readable. A failed write keeps the source available. Clearing history, disabling it or exiting cancels queued writes and waits for at most one active write.
-
-Set `cache_history_on_disk=0` in the `[sniplite]` section of `sniplite.ini` for memory-only history. The default is `1`. The shared memory budget is equivalent to 64 MiB of SDR or 128 MiB of HDR. Pending writes count toward this budget. Disk mode can stage a single larger image up to the disk limit. Changing storage modes keeps the newest entries that fit.
-
-Screenshots and closed pins have separate session counters. The badge shows the original entry number and the latest number assigned in that group. Adding a fourth screenshot changes the third screenshot's badge from 3/3 to 3/4. Restoring, clearing or evicting entries never reuses their numbers until the application restarts.
-
-With the pointer over a pin, Alt or Option plus Up and Down browses history. The native hosts register these two shortcuts only during hover. Paging updates the existing pin in place. Its original image stays available for Escape without a pixel copy. The first page skips its source capture. If no other capture is available, closed pins can be browsed without consuming a restore. The two hosts share page selection and sizing.
+Clipboard consumers may select the SDR image even when an HDR PNG is present. An unavailable HDR source or a combined desktop spanning displays falls back to SDR. A failed HDR encoding is an error. The encoder does not silently tag an 8-bit fallback as HDR. The color picker, pinned window bitmap, scrolling output and video remain SDR. Their source pixels have different lifetimes from a single still capture.
 
 ## Local integrations
 
@@ -52,38 +38,24 @@ The build packs the shared and host-specific eight-language tables together. Upd
 
 ## Updates
 
-The core compares the numeric components of a release tag with `config.version`. A missing patch component is zero. The hosts check `MrTangLuyao/sniplite/releases/latest` on request or once a day if enabled. Installation always requires a click.
+The core compares the numeric components of a release tag with `config.version`. A missing patch component is zero. The hosts check `ultronxcore-art/Klyp/releases/latest` on request or once a day if enabled. Installation always requires a click.
 
-Publish a stable tag matching the app version with a leading `v`. Mark it as latest only once all assets are available. Both 2.x hosts require the release asset size and SHA-256 from GitHub. The installer and DMG retain their original names. Portable editions omit the updater.
+Publish a stable tag matching the app version with a leading `v`. Mark it as latest only once all assets are available. Both 2.x hosts require the release asset size and SHA-256 from GitHub. Keep the four filenames stable.
 
 | File | Consumer |
 | --- | --- |
-| `sniplite_win_setup_amd64.exe` | Installed Windows copies. The 1.x updater requests this exact name. Versions 1.7.0 and 1.7.1 require a one-time manual upgrade in the original folder. The installer preserves settings and optional OCR files. |
-| `sniplite-macOS-arm64.dmg` | Apple Silicon. The updater checks bundle identity, version and signature before swapping the bundles on the same volume. |
-| `sniplite-macOS-x86_64.dmg` | Intel Macs. The same checks apply to the Intel app. |
+| `Klyp_win_setup_amd64.exe` | Installed Windows copies. The 1.x updater requests this exact name and passes the original directory. The installer validates the installation and updates the CLI and uninstaller while preserving any optional OCR-2 folder. |
+| `Klyp.exe` | Standard Windows portable |
+| `Klyp-ocr.exe` | Compatibility filename for updating older portable OCR editions. It contains the standard executable. |
+| `Klyp-macOS-arm64.dmg` | Apple Silicon. The updater checks bundle identity, version and signature before swapping the bundles on the same volume. |
 
-For macOS distribution, set `SIGN_ID` explicitly so the build machine cannot silently select a different local identity. Keep the bundle identifier stable. Test both DMGs from a writable installation of the previous release. A new signed app must satisfy the previous app's designated requirement. Ad hoc builds check the new signature without pinning the old build's identity.
-
-Before a stable release, run these Windows checks with unsigned builds.
-
-1. Upgrade 1.7.0 and 1.7.1 manually, including a custom folder without a Start menu shortcut. Those clients reject unsigned installers before setup starts.
-2. Exercise the original updater in 1.7.2 and 1.7.6. Test the launch step separately from running setup directly.
-3. From an upgraded 2.x installation, install a simulated successor through Preferences and the CLI. A matching GitHub asset digest must allow an unsigned installer. A mismatched digest must leave the installed files intact.
-4. Confirm executable hashes, launch and uninstall entries, configuration and offline OCR. Verify all three portable editions independently. Keep simulated successors out of distribution.
+Before a stable release, exercise an installed 1.x build with its original updater and then update the resulting installation again. Confirm executable hashes, launch and uninstall entries, configuration, CLI and offline OCR. Verify both portable editions independently. Keep simulated successor versions out of distribution.
 
 ## Building
 
 Use Zig 0.17.1. Run `zig build` for the size-optimized executable in `zig-out/bin`, or `zig build -Doptimize=debug` for debugging. The language compiler runs on the build host. Ordinary builds need no OCR downloads or installer tools.
 
-Use `src/version.zig` for the version shared by the application, version resources, installer and portable filenames. Set `-Dedition=installer`, `portable_full`, `portable_standard` or `portable_extreme` to select a single edition. The default executable uses the installer feature set. Run `zig build test` to exercise the shared code and legacy INI migration.
+Run `zig build package` locally on each target system. Packaging enforces executable size limits of 544 KiB on Windows and 528 KiB on macOS.
 
-| Edition | Recording | OCR | MCP | Updates |
-| --- | --- | --- | --- | --- |
-| installer | Yes | On demand | Yes | Yes |
-| portable_full | Yes | Default PP-OCR bundled | Yes | No |
-| portable_standard | Yes | No | No | No |
-| portable_extreme | No | No | No | No |
-
-- Windows builds use x86-64 baseline and the GNU ABI. `zig build package` creates the installer and three versioned portable executables in `zig-out/packages`. Only the installer needs NSIS 3. Use `-Dmakensis=path` for a custom compiler location. To produce only the smallest executable, run `zig build package -Dedition=portable_extreme`.
-- On macOS, run `zig build package` with Xcode command line tools and an active Finder session to build the signed app and DMG. Select a portable edition to produce a ZIP instead. The full portable ZIP bundles the PP-OCR runtime for the target architecture, arm64 or x86_64. The model files are shared between architectures.
-- Full packaging verifies the pinned OCR archive in `zig-out/ocr-2` using SHA-256. A missing archive is fetched with curl. Other editions need no OCR download at build time. The build warns when the executable exceeds its size target.
+- Windows builds target x86-64 with the baseline CPU and GNU ABI. Packaging requires NSIS 3. Set `-Dmakensis=path` if the compiler is outside PATH and the default NSIS folder. Packaging uses only local tools and produces its files in `zig-out/packages`.
+- macOS builds require the Xcode command line tools. Packaging on Apple Silicon also needs a Finder session for the disk image. The signed app and DMG land in `zig-out`.

@@ -1,7 +1,6 @@
 sniplite text recognition module for macOS
 
 sniplite-ocr is part of sniplite under the MIT License.
-https://github.com/MrTangLuyao/sniplite
 See LICENSE-sniplite.txt.
 
 libonnxruntime.1.dylib

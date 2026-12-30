@@ -11,9 +11,6 @@
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
-#if defined(__x86_64__)
-#include <sys/sysctl.h>
-#endif
 
 /* A ScreenCaptureKit result can arrive on either queue. A run loop source
  * wakes the main thread without polling or blocking AppKit callbacks. */
@@ -77,19 +74,6 @@ static ShotReader request_shot(const PendingShot *shot, SCDisplay *target, bool 
         cfg.captureResolution = SCCaptureResolutionBest;
         cfg.scalesToFit = NO;
         [SCScreenshotManager captureImageWithFilter:filter configuration:cfg completionHandler:receive];
-    } else if (hdr) {
-        if (@available(macOS 26.0, *)) {
-            SCScreenshotConfiguration *cfg = [SCScreenshotConfiguration new];
-            cfg.dynamicRange = SCScreenshotDynamicRangeHDR;
-            cfg.displayIntent = SCScreenshotDisplayIntentCanonical;
-            cfg.showsCursor = NO;
-            cfg.width = w;
-            cfg.height = h;
-            [SCScreenshotManager captureScreenshotWithRect:CGDisplayBounds(shot->display) configuration:cfg
-                completionHandler:^(SCScreenshotOutput *output, NSError *error) {
-                    receive(output.hdrImage ?: output.sdrImage, error);
-                }];
-        } else return nil;
     } else if (@available(macOS 15.2, *)) {
         [SCScreenshotManager captureImageInRect:CGDisplayBounds(shot->display) completionHandler:receive];
     } else {
@@ -125,15 +109,14 @@ static SCDisplay *match_display(SCShareableContent *content, CGDirectDisplayID d
 /* The canonical screenshot preset may supply extended Display P3 or PQ.
  * Let ColorSync preserve both highlights and negative components. The core
  * uses scRGB at 80 nits per unit, with SDR white at 203 nits. */
-bool macos_has_hdr_pixels(CGImageRef image) {
-    if (!image) return false;
+static bool has_hdr_pixels(CGImageRef image) {
     CGColorSpaceRef source = CGImageGetColorSpace(image);
     return source && CGImageGetBitsPerComponent(image) >= 10 &&
            (CGColorSpaceUsesExtendedRange(source) || CGColorSpaceUsesITUR_2100TF(source));
 }
 
 static uint16_t *copy_hdr_pixels(CGImageRef image) {
-    if (!macos_has_hdr_pixels(image)) return NULL;
+    if (!has_hdr_pixels(image)) return NULL;
     size_t w = CGImageGetWidth(image), h = CGImageGetHeight(image);
     if (!w || !h || w > SIZE_MAX / h / 8) return NULL;
     __fp16 *pixels = malloc(w * h * 8);
@@ -182,38 +165,8 @@ static bool draw_srgb(CGImageRef image, uint32_t *pixels, int w, int h) {
     if (!image) return false;
     CGContextRef dc = srgb_bitmap(pixels, w, h);
     if (!dc) return false;
-    macos_draw_srgb(dc, CGRectMake(0, 0, w, h), image);
+    CGContextDrawImage(dc, CGRectMake(0, 0, w, h), image);
     CGContextRelease(dc);
-    return true;
-}
-
-/* Keep the linear crop for the matching pin or history entry. Rebuild on
- * every read, even when only the annotations have changed. */
-bool macos_capture_read(void *ctx, int32_t display, snip_rect_t rect, uint32_t *pixels) {
-    macos_context_t *mac = ctx;
-    if (mac->output_image) CGImageRelease(mac->output_image);
-    mac->output_image = NULL;
-    int w = rect.right - rect.left, h = rect.bottom - rect.top;
-    if (!pixels || w <= 0 || h <= 0 || display >= mac->display_count) return false;
-    bool native = display < 0 || macos_has_hdr_pixels(mac->slots[display].captured_image);
-    CGImageRef crop;
-    if (native) {
-        crop = macos_native_crop(mac, display, rect, w, h);
-    } else {
-        macos_display_slot_t *slot = &mac->slots[display];
-        if (!slot->captured_image || rect.left < 0 || rect.top < 0 ||
-            rect.right > slot->pixel_width || rect.bottom > slot->pixel_height) return false;
-        crop = CGImageCreateWithImageInRect(slot->captured_image, CGRectMake(rect.left, rect.top, w, h));
-    }
-    if (!crop) return false;
-    CGContextRef dc = srgb_bitmap(pixels, w, h);
-    if (!dc) { CGImageRelease(crop); return false; }
-    macos_draw_sdr(dc, CGRectMake(0, 0, w, h), crop);
-    CGContextRelease(dc);
-    if (native) {
-        mac->output_image = crop;
-        mac->output_serial = snip_core_output_serial();
-    } else CGImageRelease(crop);
     return true;
 }
 
@@ -278,7 +231,7 @@ bool macos_picker_sample(void *ctx, int32_t display, snip_rect_t rect, uint32_t 
         int y = MAX(0, MIN(rect.top - (th - h) / 2, slot->pixel_height - th));
         CGImageRef img = CGImageCreateWithImageInRect(slot->captured_image, CGRectMake(x, y, tw, th));
         if (!img) return false;
-        macos_draw_srgb(mac->frozen.bitmap, CGRectMake(0, tile_height - th, tw, th), img);
+        CGContextDrawImage(mac->frozen.bitmap, CGRectMake(0, tile_height - th, tw, th), img);
         CGImageRelease(img);
         mac->frozen.display = display;
         tile = (snip_rect_t){x, y, x + tw, y + th};
@@ -386,20 +339,6 @@ typedef struct snap_window {
     pid_t pid;
 } SnapWindow;
 
-/* The Dock can publish a transparent, display-sized input surface with
- * alpha 1. It sits above every app but is not the visible Dock strip. */
-static bool dock_surface(NSDictionary *info, int level, CGRect frame) {
-    if (level != kCGDockWindowLevel ||
-        ![info[(__bridge NSString *)kCGWindowOwnerName] isEqualToString:@"Dock"]) return false;
-    CGDirectDisplayID displays[SNIP_MAX_DISPLAYS];
-    uint32_t count = 0;
-    if (CGGetDisplaysWithRect(frame, SNIP_MAX_DISPLAYS, displays, &count) != kCGErrorSuccess) return false;
-    for (uint32_t i = 0; i < count; i++) {
-        if (CGRectContainsRect(frame, CGDisplayBounds(displays[i]))) return true;
-    }
-    return false;
-}
-
 static void cache_snap_windows(macos_context_t *mac, NSArray *windows) {
     free(mac->snap_windows);
     mac->snap_count = 0;
@@ -407,12 +346,11 @@ static void cache_snap_windows(macos_context_t *mac, NSArray *windows) {
     if (!mac->snap_windows) return;
     for (NSDictionary *info in windows) {
         NSNumber *alpha = info[(__bridge NSString *)kCGWindowAlpha];
-        int level = [info[(__bridge NSString *)kCGWindowLayer] intValue];
-        if ((alpha && alpha.doubleValue <= 0) || level < 0) continue;
+        if ((alpha && alpha.doubleValue <= 0) || [info[(__bridge NSString *)kCGWindowLayer] intValue] < 0) continue;
         NSDictionary *bounds = info[(__bridge NSString *)kCGWindowBounds];
         CGRect frame;
         if (!bounds || !CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)bounds, &frame) ||
-            CGRectIsEmpty(frame) || dock_surface(info, level, frame)) continue;
+            CGRectIsEmpty(frame)) continue;
         mac->snap_windows[mac->snap_count++] = (SnapWindow){
             frame, [info[(__bridge NSString *)kCGWindowNumber] unsignedIntValue],
             [info[(__bridge NSString *)kCGWindowOwnerPID] intValue]
@@ -441,40 +379,20 @@ bool macos_capture_begin(void *ctx, snip_display_list_t *out_displays) {
 
     mac->capture_pending = true;
     int picker_mode = snip_core_picker_mode();
-    snip_rect_t layout[SNIP_MAX_DISPLAYS];
-    int n = macos_desktop_layout(screens, layout);
-    bool skip[SNIP_MAX_DISPLAYS] = {0};
-    if (direct) for (int i = 0; i < n; ++i) skip[i] = snip_core_capture_excludes(layout[i]);
-    bool hdr = false, extended[SNIP_MAX_DISPLAYS] = {0};
+    bool hdr = false;
+#if defined(__arm64__) || defined(__aarch64__)
     if (@available(macOS 15.0, *)) {
-        /* Preserve live highlights for pins regardless of the export setting.
-         * Keep the fast SDR path on ordinary desktops and for the picker. */
-        bool output = snip_core_settings().hdr_output;
-        bool supported = true;
-#if defined(__x86_64__)
-        /* A translated process still captures on Apple silicon. */
-        static int translated;
-        static dispatch_once_t once;
-        dispatch_once(&once, ^{
-            size_t size = sizeof(translated);
-            if (sysctlbyname("sysctl.proc_translated", &translated, &size, NULL, 0)) translated = 0;
-        });
-        supported = translated == 1;
-#endif
-        for (int i = 0; supported && !picker_mode && i < n; i++) {
-            if (skip[i]) continue;
-            extended[i] = screens[i].maximumExtendedDynamicRangeColorComponentValue > 1 ||
-                (output && screens[i].maximumPotentialExtendedDynamicRangeColorComponentValue > 1);
-            hdr |= extended[i];
-        }
+        /* Display headroom describes playback, not the captured format. */
+        hdr = !picker_mode && snip_core_settings().hdr_output;
     }
+#endif
     bool filtered = true;
-    if (@available(macOS 26.0, *)) filtered = false;
-    else if (@available(macOS 15.2, *)) filtered = hdr;
+    if (@available(macOS 15.2, *)) filtered = hdr;
     SCShareableContent *sc_content = filtered || picker_mode == 2 ? fetch_shareable_content() : nil;
     PendingShot shots[SNIP_MAX_DISPLAYS] = {0};
+    snip_rect_t layout[SNIP_MAX_DISPLAYS];
+    int n = macos_desktop_layout(screens, layout);
     for (int i = 0; i < n; i++) {
-        if (skip[i]) continue;
         NSScreen *screen = screens[i];
         PendingShot *shot = &shots[i];
         shot->display = [screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
@@ -482,7 +400,7 @@ bool macos_capture_begin(void *ctx, snip_display_list_t *out_displays) {
         shot->width = layout[i].right - layout[i].left;
         shot->height = layout[i].bottom - layout[i].top;
         SCDisplay *target = filtered ? match_display(sc_content, shot->display) : nil;
-        shot->read = request_shot(shot, target, extended[i] && (!filtered || target));
+        shot->read = request_shot(shot, target, hdr);
     }
 
     /* AppKit activation can dismiss popovers or reorder a floating window.
@@ -495,24 +413,19 @@ bool macos_capture_begin(void *ctx, snip_display_list_t *out_displays) {
     int32_t count = 0;
     bool missing = false;
     for (int i = 0; i < n; i++) {
-        if (skip[i]) continue;
         PendingShot *shot = &shots[i];
         CGDirectDisplayID disp_id = shot->display;
         CGFloat scale = shot->scale;
         CGImageRef img = shot->read ? shot->read() : NULL;
         shot->read = nil;
-        if (!img && (!filtered || extended[i])) {
+        if (!img && (!filtered || hdr)) {
             if (!sc_content) sc_content = fetch_shareable_content();
             SCDisplay *target = match_display(sc_content, disp_id);
-            if (target && extended[i] && !filtered) {
-                ShotReader retry = request_shot(shot, target, true);
-                img = retry();
-            }
-            if (!img && target) {
+            if (target) {
                 ShotReader retry = request_shot(shot, target, false);
                 img = retry();
             }
-            if (!img && extended[i]) {
+            if (!img && hdr) {
                 ShotReader retry = request_shot(shot, nil, false);
                 if (retry) img = retry();
             }
@@ -554,8 +467,7 @@ bool macos_capture_begin(void *ctx, snip_display_list_t *out_displays) {
             }
         }
         out->pixels_bgra = NULL;
-        out->is_hdr = macos_has_hdr_pixels(img);
-        out->retained_layers = true;
+        out->is_hdr = hdr && has_hdr_pixels(img);
 
         count++;
     }
@@ -611,13 +523,6 @@ NSScreen *macos_capture_screen(void *ctx, int32_t display) {
     return nil;
 }
 
-/* The native crop needs no full-display linear copy. Only the HDR
- * encoder and the shared rotation sampler consume this buffer. */
-const uint16_t *macos_hdr_pixels(macos_display_slot_t *slot) {
-    if (!slot->hdr_pixels) slot->hdr_pixels = copy_hdr_pixels(slot->captured_image);
-    return slot->hdr_pixels;
-}
-
 /* Materialize a CPU-readable top-down BGRA buffer for the specified display. */
 bool macos_capture_map_cpu(void *ctx, int32_t display_index, snip_display_t *display) {
     assert(ctx != NULL);
@@ -639,12 +544,12 @@ bool macos_capture_map_cpu(void *ctx, int32_t display_index, snip_display_t *dis
             return false;
         }
         slot->cpu_pixels = buf;
-    }
-    if (display->is_hdr && !display->hdr_rgba16f && (snip_core_settings().hdr_output || snip_core_spanning())) {
-        display->hdr_rgba16f = macos_hdr_pixels(slot);
-        display->is_hdr = slot->hdr_pixels != NULL;
-        display->hdr_stride_pixels = slot->hdr_pixels ? slot->pixel_width : 0;
-        display->hdr_white = slot->hdr_pixels ? 203.0f / 80.0f : 0;
+        if (display->is_hdr) {
+            slot->hdr_pixels = copy_hdr_pixels(slot->captured_image);
+            display->is_hdr = slot->hdr_pixels != NULL;
+            display->hdr_rgba16f = slot->hdr_pixels;
+            display->hdr_stride_pixels = slot->hdr_pixels ? slot->pixel_width : 0;
+        }
     }
 
     display->pixels_bgra = slot->cpu_pixels;
@@ -657,8 +562,6 @@ void macos_capture_end(void *ctx) {
     assert(ctx != NULL);
     macos_context_t *mac = (macos_context_t *)ctx;
     mac->first.start = 0;
-    if (mac->output_image) CGImageRelease(mac->output_image);
-    mac->output_image = NULL;
     mac->editor_toggle = (snip_hotkey_t){0};
     __atomic_add_fetch(&mac->snap_generation, 1, __ATOMIC_RELEASE);
     mac->snap_window = kCGNullWindowID;
@@ -892,7 +795,7 @@ void macos_snap_query_async(void *ctx,
         });
 
         if (!refine) return;
-        if (!mac->snap_ax_queue) mac->snap_ax_queue = dispatch_queue_create("sniplite.snap.ax", DISPATCH_QUEUE_SERIAL);
+        if (!mac->snap_ax_queue) mac->snap_ax_queue = dispatch_queue_create("Klyp.snap.ax", DISPATCH_QUEUE_SERIAL);
         dispatch_async(mac->snap_ax_queue, ^{
             if (!snap_current(mac, gen)) return;
             SnapRects results = {0};

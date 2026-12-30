@@ -103,8 +103,8 @@ static BOOL temporary_copy(NSURL *url) {
     (void)session;
     (void)p;
     self.alphaValue = 1;
-    self.hint.stringValue = op ? macos_label("Turn on sniplite and follow the system prompts.") :
-                                 macos_label("Already listed? Turn on sniplite.");
+    self.hint.stringValue = op ? macos_label("Turn on Klyp and follow the system prompts.") :
+                                 macos_label("Already listed? Turn on Klyp.");
 }
 - (void)mouseDragged:(NSEvent *)event {
     NSURL *url = NSBundle.mainBundle.bundleURL;
@@ -164,7 +164,7 @@ static NSRect work_area(NSRect box) {
     return NSInsetRect(area, 6, 6);
 }
 
-enum { ScreenAccess, ControlAccess, MicAccess, AccessCount = 2 + SNIP_HAS_RECORD };
+enum { ScreenAccess, ControlAccess, MicAccess, AccessCount };
 enum { RowHeight = 90 };
 
 @interface SnipPermissions : NSView {
@@ -179,10 +179,8 @@ enum { RowHeight = 90 };
     CGRect previous;
     NSInteger target;
     BOOL attempted[2], granted[2], temporary, stale, right, confirmed;
-#if SNIP_HAS_RECORD
     BOOL micAvailable, requesting;
     AVAuthorizationStatus micStatus;
-#endif
 }
 - (void)stop;
 @end
@@ -245,9 +243,7 @@ static void place_text(NSTextField *name, NSTextField *desc, CGFloat width, CGFl
 
     NSURL *url = NSBundle.mainBundle.bundleURL;
     temporary = temporary_copy(url);
-#if SNIP_HAS_RECORD
     micAvailable = [[NSBundle.mainBundle objectForInfoDictionaryKey:@"NSMicrophoneUsageDescription"] length] > 0;
-#endif
     image(self, NSMakeRect(0, height + 20, 40, 40), NSApp.applicationIconImage);
     label(self, NSMakeRect(48, height + 19, width - 222, 20), url.lastPathComponent, 13, YES);
     NSTextField *path = label(self, NSMakeRect(48, height + 41, width - 222, 18), url.path.stringByAbbreviatingWithTildeInPath, 12, NO);
@@ -261,7 +257,6 @@ static void place_text(NSTextField *name, NSTextField *desc, CGFloat width, CGFl
     return self;
 }
 
-#if SNIP_HAS_RECORD
 /* Reading the status does not request access. Unbundled builds have no
  * purpose string and must never ask macOS to open the microphone. */
 - (AVAuthorizationStatus)audioAuthorization {
@@ -291,7 +286,6 @@ static void place_text(NSTextField *name, NSTextField *desc, CGFloat width, CGFl
     action.accessibilityHelp = [NSString stringWithFormat:@"%@ %@", state.stringValue, micHint.stringValue];
     place_text(micName, micHint, NSWidth(self.bounds) - 198, 0);
 }
-#endif
 
 - (void)refresh {
     BOOL changed = macos_app_replaced();
@@ -312,16 +306,14 @@ static void place_text(NSTextField *name, NSTextField *desc, CGFloat width, CGFl
         allow[i].bezelColor = ok || i || !allow[i].enabled ? nil : NSColor.controlAccentColor;
         if (i) macos_sync_event_tap();
     }
-#if SNIP_HAS_RECORD
     [self refreshMicrophone:dirty];
-#endif
     if (!dirty) return;
     BOOL ready = granted[0] && granted[1];
     help.hidden = detail.hidden = ready && !temporary && !stale;
     restart.hidden = temporary || (ready && !stale);
     help.stringValue = temporary ? macos_label("Install first") :
         stale ? macos_label("Restart needed") : macos_label("Switch already on?");
-    detail.stringValue = temporary ? macos_label("Move sniplite to Applications and open it there before granting access.") :
+    detail.stringValue = temporary ? macos_label("Move Klyp to Applications and open it there before granting access.") :
         stale ? macos_label("The app was replaced. Restart to check the installed version.") :
         macos_label("Restart first. If access still fails, remove the old entry in System Settings and add this copy.");
 }
@@ -491,7 +483,7 @@ static void place_text(NSTextField *name, NSTextField *desc, CGFloat width, CGFl
     if (prompt) {
         image(card, NSMakeRect(84, 82, 54, 54), NSApp.applicationIconImage);
         label(card, NSMakeRect(14, 8, 194, 70),
-              macos_label("Turn on sniplite in the list. If missing, ask again from Preferences."), 12, NO);
+              macos_label("Turn on Klyp in the list. If missing, ask again from Preferences."), 12, NO);
     } else {
         SnipAppTile *tile = [[SnipAppTile alloc] initWithFrame:NSMakeRect(10, 59, 202, 76)];
         tile.wantsLayer = YES;
@@ -507,11 +499,11 @@ static void place_text(NSTextField *name, NSTextField *desc, CGFloat width, CGFl
         }];
         image(tile, NSMakeRect(6, 30, 10, 16), grip);
         image(tile, NSMakeRect(16, 17, 42, 42), NSApp.applicationIconImage);
-        label(tile, NSMakeRect(60, 44, 113, 20), @"sniplite.app", 13, YES).textColor = NSColor.whiteColor;
+        label(tile, NSMakeRect(60, 44, 113, 20), @"Klyp.app", 13, YES).textColor = NSColor.whiteColor;
         label(tile, NSMakeRect(60, 6, 112, 36), macos_label("Drag to the list"), 12, YES).textColor = NSColor.whiteColor;
         arrow = image(tile, NSMakeRect(172, 26, 22, 24), nil);
         arrow.contentTintColor = NSColor.whiteColor;
-        tile.hint = label(card, NSMakeRect(14, 5, 194, 44), macos_label("Already listed? Turn on sniplite."), 12, NO);
+        tile.hint = label(card, NSMakeRect(14, 5, 194, 44), macos_label("Already listed? Turn on Klyp."), 12, NO);
     }
     right = confirmed = NO;
     lastSeen = CACurrentMediaTime();
@@ -528,17 +520,14 @@ static void place_text(NSTextField *name, NSTextField *desc, CGFloat width, CGFl
     return YES;
 }
 
-#if SNIP_HAS_RECORD
 - (void)audioRequestFinished {
     requesting = NO;
     [self refreshMicrophone:YES];
 }
-#endif
 
 - (void)open:(NSButton *)sender {
     [self cancel:nil];
     if (!sender.enabled || temporary || stale) return;
-#if SNIP_HAS_RECORD
     if (sender == allow[MicAccess]) {
         if (micStatus == AVAuthorizationStatusNotDetermined) {
             requesting = YES;
@@ -553,7 +542,6 @@ static void place_text(NSTextField *name, NSTextField *desc, CGFloat width, CGFl
         }
         return;
     }
-#endif
     target = sender == allow[ScreenAccess] ? ScreenAccess : ControlAccess;
     BOOL prompt = target && prompt_only();
     if (!granted[target]) {

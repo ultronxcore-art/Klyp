@@ -7,7 +7,7 @@
 const std = @import("std");
 const mem = std.mem;
 const Io = std.Io;
-const columns = 8;
+const columns = 4;
 
 const Row = struct {
     key: []const u8,
@@ -73,32 +73,19 @@ fn parse_row(arena: mem.Allocator, line: []const u8, keyed: bool) !Row {
     return row;
 }
 
-fn read_table(io: Io, arena: mem.Allocator, path: []const u8, keyed: bool, skipped: []const [:0]const u8) ![]Row {
+fn read_table(io: Io, arena: mem.Allocator, path: []const u8, keyed: bool) ![]Row {
     const data = try Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(1024 * 1024));
     var lines = mem.splitScalar(u8, data, '\n');
     var rows: std.ArrayList(Row) = .empty;
     var keys: std.StringHashMapUnmanaged(void) = .empty;
     var number: usize = 0;
-    var disabled = false;
     while (lines.next()) |raw| {
         number += 1;
         const line = mem.trimEnd(u8, raw, "\r");
-        if (mem.startsWith(u8, line, "# only ")) {
-            disabled = false;
-            for (skipped) |option| {
-                if (mem.eql(u8, option["--without-".len..], line[7..])) disabled = true;
-            }
-            continue;
-        }
         if (line.len == 0 or mem.startsWith(u8, line, "# ")) continue;
         errdefer std.log.err("{s}:{d}: invalid translation row", .{ path, number });
-        var row = try parse_row(arena, line, keyed);
+        const row = try parse_row(arena, line, keyed);
         if ((try keys.getOrPut(arena, row.key)).found_existing) return error.DuplicateKey;
-        // Preserve shared enum IDs while omitting unused translations.
-        if (disabled) {
-            if (!keyed) continue;
-            row.text = @splat("");
-        }
         try rows.append(arena, row);
     }
     // The editor uses the original row IDs. Native callers search by English text.
@@ -108,19 +95,14 @@ fn read_table(io: Io, arena: mem.Allocator, path: []const u8, keyed: bool, skipp
 
 pub fn main(init: std.process.Init) !void {
     const arena = init.arena.allocator();
-    const all = try init.minimal.args.toSlice(arena);
-    if (all.len < 5) return error.ExpectedSharedNativeAndOutputPaths;
-    var n: usize = 5;
-    while (n < all.len and mem.startsWith(u8, all[n], "--without-")) n += 1;
-    const skipped = all[5..n];
-    const args = all;
-    if (all.len > n + 1) return error.ExpectedSharedNativeAndOutputPaths;
-    const shared = try read_table(init.io, arena, args[1], true, skipped);
-    const native = try read_table(init.io, arena, args[2], false, skipped);
+    const args = try init.minimal.args.toSlice(arena);
+    if (args.len != 5 and args.len != 6) return error.ExpectedSharedNativeAndOutputPaths;
+    const shared = try read_table(init.io, arena, args[1], true);
+    const native = try read_table(init.io, arena, args[2], false);
 
     // Windows C callers refer directly to the same sorted native rows.
     // Punctuation delimits words. Duplicate identifiers fail the C build.
-    if (n < all.len) {
+    if (args.len == 6) {
         var header: Io.Writer.Allocating = .init(arena);
         try header.writer.writeAll("#pragma once\nenum {\n");
         for (native) |row| {
@@ -138,7 +120,7 @@ pub fn main(init: std.process.Init) !void {
             try header.writer.writeAll(",\n");
         }
         try header.writer.writeAll("};\n");
-        try Io.Dir.cwd().writeFile(init.io, .{ .sub_path = all[n], .data = header.written() });
+        try Io.Dir.cwd().writeFile(init.io, .{ .sub_path = args[5], .data = header.written() });
     }
 
     const flate = std.compress.flate;
@@ -156,9 +138,8 @@ pub fn main(init: std.process.Init) !void {
                 try encoder.writer.writeByte(0);
             }
         }
-        // Start a new Huffman table when the script changes. Keep the same
-        // dictionary across English, Chinese/Japanese, Korean and Latin text.
-        if (col == 0 or col == 3 or col == 4) try encoder.writer.flush();
+        // Start a new Huffman table when the script changes.
+        if (col == 0) try encoder.writer.flush();
     }
     try encoder.finish();
 

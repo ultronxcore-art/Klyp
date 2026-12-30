@@ -4,13 +4,12 @@ const PointerKind = @import("../platform/platform.zig").PointerKind;
 const settings = @import("settings.zig");
 const config = @import("../core/config.zig");
 const events = @import("../core/events.zig");
-pub const Control = enum(i32) { format = 1, fps, audio, cursor, click, timer, start, cancel, mute, pause, discard, stop, hdr };
+pub const Control = enum(i32) { format = 1, fps, audio, cursor, click, timer, start, cancel, mute, pause, discard, stop };
 const mac = @import("builtin").os.tag == .macos;
 
 pub fn init(bar: *Bar, cfg: *const config.Config, as_gif: bool, click_effects: bool) void {
     bar.* = std.mem.zeroes(Bar);
     bar.format = if (as_gif) .gif else if (cfg.rec_format.available()) cfg.rec_format else .mp4;
-    bar.hdr_requested = cfg.rec_hdr;
     const video_fps = config.RECORD_FPS[cfg.rec_fps_index];
     const gif_fps = config.RECORD_FPS[config.RecFormat.gif.rate_index(cfg.rec_fps_index)];
     bar.fps = if (bar.format == .gif) gif_fps else video_fps;
@@ -22,16 +21,6 @@ pub fn init(bar: *Bar, cfg: *const config.Config, as_gif: bool, click_effects: b
     bar.clicks = click_effects and cfg.rec_click_fx;
     bar.countdown = cfg.rec_countdown;
     bar.saved_countdown = cfg.rec_countdown;
-}
-
-// The bar overrides only this recording. Keep the request across display
-// and container changes, but never hand an unsupported mode to the encoder.
-pub fn set_hdr_support(bar: *Bar, supported: bool) void {
-    if (bar.phase != .idle) return;
-    bar.hdr_available = supported;
-    bar.hdr = supported and bar.format == .mp4 and bar.hdr_requested;
-    if (bar.hover != 0 and enabled(bar, bar.hover, true) == null) bar.hover = 0;
-    if (bar.pressed != 0 and enabled(bar, bar.pressed, true) == null) bar.pressed = 0;
 }
 
 // Only a deliberate format change replaces the preferred container. A dedicated
@@ -60,7 +49,7 @@ pub fn remember(cfg: *config.Config, bar: *const Bar, click_effects: bool) bool 
 pub fn visible(bar: *const Bar, id: Control, click_effects: bool) bool {
     return switch (id) {
         .click => click_effects,
-        .audio, .hdr => bar.format == .mp4,
+        .audio => bar.format == .mp4,
         .mute => bar.audio != 0,
         else => true,
     };
@@ -69,12 +58,11 @@ pub fn visible(bar: *const Bar, id: Control, click_effects: bool) bool {
 // A host waiting for permission keeps the setup bar and its Cancel button.
 // A live bar can already discard the file, but cannot pause before frame one.
 pub fn disabled(bar: *const Bar, id: Control) bool {
-    if (id == .hdr) return !bar.hdr_available or bar.phase != .idle;
     if (bar.phase == .finalizing) return true;
     if (bar.phase == .recovering) return id != .stop and id != .discard;
     if (bar.pending and id == .pause) return true;
     if (bar.phase == .preparing) return if (bar.live) id == .pause else id != .cancel;
-    return id == .click and (!bar.cursor or !bar.format.click_effects(bar.hdr));
+    return id == .click and !bar.cursor;
 }
 
 // The host receives the work to perform, never a raw button to interpret.
@@ -94,11 +82,10 @@ pub const Effect = enum(i32) {
 };
 
 fn enabled(bar: *const Bar, control: i32, click_effects: bool) ?Control {
-    if (control < @backingInt(Control.format) or control > @backingInt(Control.hdr)) return null;
+    if (control < @backingInt(Control.format) or control > @backingInt(Control.stop)) return null;
     const id: Control = @fromBackingInt(control);
     if (bar.phase == .countdown and id != .cancel and id != .start) return null;
-    const live_control = control >= @backingInt(Control.mute) and control <= @backingInt(Control.stop);
-    if (id != .cursor and bar.live != live_control) return null;
+    if (id != .cursor and bar.live != (control >= @backingInt(Control.mute))) return null;
     if (!visible(bar, id, click_effects) or disabled(bar, id)) return null;
     return id;
 }
@@ -151,16 +138,10 @@ pub fn dispatch(bar: *Bar, control: i32, now: u64, click_effects: bool, stream: 
             // MP4 and WMV share the video rate. GIF keeps its own capped rate.
             const was_gif = bar.format == .gif;
             bar.format = bar.format.next();
-            set_hdr_support(bar, bar.hdr_available);
             if (was_gif != (bar.format == .gif)) std.mem.swap(i32, &bar.fps, &bar.other_fps);
             bar.format_changed = true;
             bar.hover = 0;
             return .layout;
-        },
-        .hdr => {
-            bar.hdr_requested = !bar.hdr_requested;
-            bar.hdr = bar.hdr_requested;
-            bar.hover = 0;
         },
         .fps => {
             bar.fps = for (bar.format.rates()) |rate| {
@@ -226,9 +207,6 @@ pub const Bar = extern struct {
     other_fps: i32 = 0,
     saved_countdown: i32 = 0,
     format_changed: bool = false,
-    hdr: bool = false,
-    hdr_available: bool = false,
-    hdr_requested: bool = false,
     quality: settings.RecQuality,
     kbps: i32,
     clock: Timeline,

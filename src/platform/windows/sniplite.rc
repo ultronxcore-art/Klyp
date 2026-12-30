@@ -1,13 +1,12 @@
 #include <windows.h>
 #include "dialog.h"
-#include "snip_version.h"
 
 1 ICON "sniplite.ico"
 
 IDD_LEAVE DIALOGEX 0, 0, 244, 76
 STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTERMOUSE | WS_POPUP | WS_CAPTION | WS_SYSMENU
 EXSTYLE WS_EX_TOPMOST
-CAPTION "sniplite"
+CAPTION "Klyp"
 FONT 9, "Segoe UI"
 BEGIN
     LTEXT         "", IDC_LEAVE_TEXT, 10, 9, 224, 20
@@ -17,19 +16,19 @@ BEGIN
 END
 
 1 VERSIONINFO
-FILEVERSION SNIP_FILE_VERSION
-PRODUCTVERSION SNIP_FILE_VERSION
+FILEVERSION 1,0,1,0
+PRODUCTVERSION 1,0,1,0
 FILETYPE 1
 BEGIN
     BLOCK "StringFileInfo"
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "ProductName", "sniplite"
-            VALUE "FileDescription", SNIP_DESCRIPTION
-            VALUE "FileVersion", SNIP_VERSION
-            VALUE "ProductVersion", SNIP_VERSION
-            VALUE "OriginalFilename", SNIP_ORIGINAL
+            VALUE "ProductName", "Klyp"
+            VALUE "FileDescription", "Klyp"
+            VALUE "FileVersion", "1.0.1"
+            VALUE "ProductVersion", "1.0.1"
+            VALUE "OriginalFilename", "Klyp.exe"
         END
     END
     BLOCK "VarFileInfo"
