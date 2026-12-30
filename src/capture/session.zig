@@ -1,7 +1,7 @@
 //
 // session.zig
 //
-// Multi-display interactive capture overlay state machine matching original sniplite:
+// Multi-display interactive capture overlay state machine matching the original implementation:
 // smart snap, 8-handle resize, 12 annotation tools, Shift constraints, endpoint grab,
 // historical restyling, eyedropper sampling, full undo/redo, and zero-upload layers.
 //

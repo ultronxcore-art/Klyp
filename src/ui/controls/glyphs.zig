@@ -1,7 +1,7 @@
 //
 // glyphs.zig
 //
-// Pixel-exact port of original sniplite's Preferences glyphs (24x24 geometric icons),
+// Pixel-exact port of the original Preferences glyphs (24x24 geometric icons),
 // 4x4 supersampled monochrome checkbox/radio marks, and clipped rounded-rect ink ripple.
 //
 
@@ -100,7 +100,7 @@ fn draw_ground_outline(
     draw_gpoly(surf, ox, oy, u, sw, &pts, color);
 }
 
-// Draw original sniplite's exact 24x24 Preferences nav & help icon centered in box.
+// Draw the original exact 24x24 Preferences nav & help icon centered in box.
 pub fn draw_nav_glyph(surf: *const draw.Surface, glyph: NavGlyph, box: Rect, color_rgb: u32) void {
     const w: f32 = @floatFromInt(box.width());
     const h: f32 = @floatFromInt(box.height());

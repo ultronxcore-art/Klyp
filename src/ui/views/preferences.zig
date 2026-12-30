@@ -2,7 +2,7 @@
 // preferences.zig
 //
 // Shared pixel-exact Preferences canvas renderer and interaction controller
-// faithfully replicating original sniplite's preferences_style.inc, ripple.c,
+// faithfully replicating the original preferences_style.inc, ripple.c,
 // and preferences_pages.inc across macOS and Windows with zero duplicate UI code.
 //
 

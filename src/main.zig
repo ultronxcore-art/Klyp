@@ -1006,7 +1006,7 @@ pub export fn snip_core_prefs_mouse(
         var doc: app.Document = .{};
         if (!doc.read(&state.platform)) return 0;
         defer doc.deinit();
-        if (doc.bytes.len == 0 or std.mem.startsWith(u8, doc.bytes, "[sniplite-next]")) state.store();
+        if (doc.bytes.len == 0 or std.mem.startsWith(u8, doc.bytes, "[klyp-next]")) state.store();
     }
     return @backingInt(act);
 }

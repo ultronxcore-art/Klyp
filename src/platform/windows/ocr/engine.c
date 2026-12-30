@@ -194,7 +194,7 @@ bool ocr_load(const WCHAR *dir, int threads)
     int det_threads = MINI(cores, 6), rec_threads = MINI(cores, 4);
     G.workers = MINI(MINI(cores, 6), REC_WORKERS);
     OrtSessionOptions *det = NULL, *rec = NULL;
-    if (!G.env && !ok(G.o.CreateEnv(ORT_LOG_WARNING + 1, "sniplite", &G.env)))
+    if (!G.env && !ok(G.o.CreateEnv(ORT_LOG_WARNING + 1, "klyp", &G.env)))
         return false;
     if (!G.alloc && !ok(G.o.GetAllocatorWithDefaultOptions(&G.alloc)))
         return false;

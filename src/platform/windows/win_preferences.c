@@ -513,7 +513,7 @@ void win_settings_show(void *ctx) {
     }
 
     static bool registered = false;
-    const wchar_t *cls = L"sniplite_next.prefs";
+    const wchar_t *cls = L"klyp_next.prefs";
     if (!registered) {
         WNDCLASSEXW wc;
         memset(&wc, 0, sizeof(wc));

@@ -236,7 +236,7 @@ static void show_notice(POINT pt, const WCHAR *text, const WCHAR *detail, bool c
     MONITORINFO mi = {.cbSize = sizeof(mi)};
     if (!GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mi)) return;
     WNDCLASSW cls = {.lpfnWndProc = notice_proc, .hInstance = GetModuleHandleW(NULL),
-                     .lpszClassName = L"sniplite.notice"};
+                     .lpszClassName = L"klyp.notice"};
     RegisterClassW(&cls);
     notice = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED,
         cls.lpszClassName, text, WS_POPUP, pt.x, pt.y, 1, 1, NULL, NULL, cls.hInstance, NULL);
@@ -1448,7 +1448,7 @@ static bool present_new_pin(win_context_t *win, int x, int y, pin_bitmap_t image
     if (!cls) {
         WNDCLASSEXW wc = { .cbSize = sizeof(wc), .style = CS_DBLCLKS, .lpfnWndProc = pin_wnd_proc,
                           .hInstance = win->instance, .hCursor = LoadCursorW(NULL, IDC_SIZEALL),
-                          .lpszClassName = L"sniplite_next.pin" };
+                          .lpszClassName = L"klyp_next.pin" };
         cls = RegisterClassExW(&wc);
     }
     win_pin_data_t *p = calloc(1, sizeof(*p));
@@ -2116,7 +2116,7 @@ static void ocr_open(win_context_t *win, win_display_slot_t *slot, snip_rect_t r
     if (!ocr_class) {
         WNDCLASSEXW wc = { .cbSize = sizeof(wc), .style = CS_DROPSHADOW, .lpfnWndProc = ocr_wnd_proc,
                           .hInstance = win->instance, .hCursor = LoadCursorW(NULL, IDC_ARROW),
-                          .lpszClassName = L"sniplite_next.ocr" };
+                          .lpszClassName = L"klyp_next.ocr" };
         ocr_class = RegisterClassExW(&wc);
         if (!ocr_class) return;
     }
@@ -2563,7 +2563,7 @@ static LRESULT CALLBACK long_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
 static HWND long_window(win_context_t *win, int x, int y, int w, int h, DWORD style) {
     return CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | style,
-                           L"sniplite_next.long_bar", L"", WS_POPUP, x, y, w, h,
+                           L"klyp_next.long_bar", L"", WS_POPUP, x, y, w, h,
                            NULL, NULL, win->instance, NULL);
 }
 
@@ -2591,7 +2591,7 @@ bool win_long_capture_start(void *ctx, int32_t display_index, snip_rect_t region
     wc.hInstance = win->instance;
     wc.lpfnWndProc = long_proc;
     wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
-    wc.lpszClassName = L"sniplite_next.long_bar";
+    wc.lpszClassName = L"klyp_next.long_bar";
     if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) goto fail;
 
     POINT center = {r.left + w / 2, r.top + h / 2};

@@ -53,7 +53,7 @@ pub const DEFAULT_HOTKEYS: [HOTKEY_COUNT][]const u8 = .{
     "None",
 };
 
-// The first spelling of each virtual key is the one written by sniplite.
+// The first spelling of each virtual key is the one written by klyp.
 pub const Hotkey = extern struct {
     key: u32 = 0,
     modifiers: u32 = 0,

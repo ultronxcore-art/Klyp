@@ -176,7 +176,7 @@ void win_snap_query_async(void *ctx,
 
 /* Overlay window creation and retained layer compositing (win_compositor.c). */
 bool win_exclude_from_capture(HWND hwnd);
-#define OVERLAY_CLASS L"sniplite_next.overlay"
+#define OVERLAY_CLASS L"klyp_next.overlay"
 bool win_overlay_register_class(HINSTANCE instance);
 void win_overlay_prepare(HINSTANCE instance);
 void win_confirm_capture_focus(HWND hwnd, bool opening);

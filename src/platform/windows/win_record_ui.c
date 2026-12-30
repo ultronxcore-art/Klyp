@@ -927,30 +927,30 @@ void win_record_start(void *ctx, int32_t display_index, snip_rect_t region, bool
     if (!registered) {
         WNDCLASSEXW wc = { .cbSize=sizeof(wc), .hInstance=win->instance,
             .hCursor=LoadCursorW(NULL, IDC_ARROW), .lpfnWndProc=rec_guide_proc,
-            .lpszClassName=L"sniplite_next.rec_guide" };
+            .lpszClassName=L"klyp_next.rec_guide" };
         RegisterClassExW(&wc);
-        wc.lpszClassName = L"sniplite_next.rec_pan";
+        wc.lpszClassName = L"klyp_next.rec_pan";
         wc.hCursor = LoadCursorW(NULL, IDC_SIZEALL);
         wc.hbrBackground = GetStockObject(BLACK_BRUSH);
         RegisterClassExW(&wc);
         wc.hbrBackground = NULL;
         wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
         wc.lpfnWndProc = rec_bar_proc;
-        wc.lpszClassName = L"sniplite_next.rec_bar";
+        wc.lpszClassName = L"klyp_next.rec_bar";
         RegisterClassExW(&wc);
         wc.lpfnWndProc = rec_popup_proc;
-        wc.lpszClassName = L"sniplite_next.rec_popup";
+        wc.lpszClassName = L"klyp_next.rec_popup";
         RegisterClassExW(&wc);
         registered = true;
     }
     DWORD ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-    g_rec.guide_hwnd = CreateWindowExW(ex | WS_EX_LAYERED, L"sniplite_next.rec_guide", L"", WS_POPUP,
+    g_rec.guide_hwnd = CreateWindowExW(ex | WS_EX_LAYERED, L"klyp_next.rec_guide", L"", WS_POPUP,
         0, 0, 1, 1, NULL, NULL, win->instance, NULL);
-    g_rec.pan = CreateWindowExW(ex | WS_EX_LAYERED, L"sniplite_next.rec_pan", L"", WS_POPUP,
+    g_rec.pan = CreateWindowExW(ex | WS_EX_LAYERED, L"klyp_next.rec_pan", L"", WS_POPUP,
         0, 0, 1, 1, NULL, NULL, win->instance, NULL);
-    g_rec.bar_hwnd = CreateWindowExW(ex, L"sniplite_next.rec_bar", L"", WS_POPUP,
+    g_rec.bar_hwnd = CreateWindowExW(ex, L"klyp_next.rec_bar", L"", WS_POPUP,
         0, 0, 1, 1, NULL, NULL, win->instance, NULL);
-    g_rec.popup = CreateWindowExW(ex | WS_EX_LAYERED, L"sniplite_next.rec_popup", L"", WS_POPUP,
+    g_rec.popup = CreateWindowExW(ex | WS_EX_LAYERED, L"klyp_next.rec_popup", L"", WS_POPUP,
         0, 0, 1, 1, NULL, NULL, win->instance, NULL);
     if (!g_rec.guide_hwnd || !g_rec.bar_hwnd || !g_rec.popup) {
         win_rec_cleanup();

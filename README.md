@@ -44,6 +44,7 @@ Grab the installer or portable build from [Releases](https://github.com/ultronxc
 
 - **Standard installer**: `Klyp_win_setup_amd64.exe`
 - **Portable**: `Klyp.exe`
+- **macOS 14+ (Apple Silicon)**: `Klyp-macOS-arm64.dmg`
 
 New Klyp packages do not ship or download an OCR module. Windows can still use an existing local module after checking its pinned hashes.
 

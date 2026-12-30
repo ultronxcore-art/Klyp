@@ -32,7 +32,7 @@ The Windows command client uses the same capture sink. Its message format contai
 
 ## Settings
 
-`ini.zig` edits the existing `[sniplite]` section in `sniplite.ini`. The host resolves the file and handles encoding and replacement. On Windows the directory marker and writer mutex match 1.x. Reading a file does not rewrite it. Before saving, the core reads it again and merges only fields that differ from the last successful save. Unknown keys and other sections survive. A preview file can seed a missing configuration but never overrides an existing one.
+`ini.zig` edits the existing `[klyp]` section in `klyp.ini`. The host resolves the file and handles encoding and replacement. On Windows the directory marker and writer mutex match 1.x. Reading a file does not rewrite it. Before saving, the core reads it again and merges only fields that differ from the last successful save. Unknown keys and other sections survive. A preview file can seed a missing configuration but never overrides an existing one.
 
 The build packs the shared and host-specific eight-language tables together. Update the corresponding `labels.tsv` when adding messages. The generated catalog must keep its language order in sync with `config.Language`.
 

@@ -1,7 +1,7 @@
-sniplite text recognition module for macOS
+klyp text recognition module for macOS
 
-sniplite-ocr is part of sniplite under the MIT License.
-See LICENSE-sniplite.txt.
+The worker source is available under the MIT License.
+See LICENSE-klyp.txt.
 
 libonnxruntime.1.dylib
     ONNX Runtime 1.26.0, Copyright (c) Microsoft Corporation, MIT License.

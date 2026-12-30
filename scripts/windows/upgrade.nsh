@@ -16,8 +16,8 @@
     StrCmp $0 0 failed
     System::Call 'version::VerQueryValueW(p r1, w "\StringFileInfo\040904B0\ProductName", *p.r2, *i.r3) i.r0'
     StrCmp $0 0 failed
-    System::Call '*$2(&w9 .r3)'
-    StrCmp $3 "sniplite" 0 failed
+    System::Call '*$2(&w5 .r3)'
+    StrCmp $3 "klyp" 0 failed
     System::Call 'version::VerQueryValueW(p r1, w "\StringFileInfo\040904B0\OriginalFilename", *p.r2, *i.r3) i.r0'
     StrCmp $0 0 failed
     System::Call '*$2(&w13 .r3)'
@@ -45,24 +45,24 @@
     StrLen $0 "$INSTDIR"
     IntCmp $0 3 failed failed
     IntCmp $0 200 failed 0 failed
-    IfFileExists "$INSTDIR\sniplite.setup-txn" failed
+    IfFileExists "$INSTDIR\klyp.setup-txn" failed
     System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR") i.r0'
     IntCmp $0 -1 +3
     IntOp $0 $0 & 0x400
     StrCmp $0 0 0 failed
     ${If} $Original != 1
         !insertmacro Check "${MAIN}"
-        !insertmacro Check "sniplite.com"
+        !insertmacro Check "klyp.com"
     ${Else}
         IfFileExists "$INSTDIR\${MAIN}" 0 failed
         StrCmp $Unregistered 1 +2
         IfFileExists "$INSTDIR\${UNINST}" 0 failed
-        IfFileExists "$INSTDIR\sniplite.exe.old" failed
-        IfFileExists "$INSTDIR\sniplite.com.old" failed
+        IfFileExists "$INSTDIR\${MAIN}.old" failed
+        IfFileExists "$INSTDIR\klyp.com.old" failed
     ${EndIf}
     !insertmacro Check "${UNINST}"
     !insertmacro CleanRetired "${MAIN}" "RetiredImage"
-    !insertmacro CleanRetired "sniplite.com" "RetiredConsole"
+    !insertmacro CleanRetired "klyp.com" "RetiredConsole"
 !macroend
 
 ; 1.x passes /update "/D=the installed directory". Treat the directory
@@ -82,7 +82,7 @@ Function ${prefix}onInit
     ${IfNot} ${RunningX64}
         Goto failed
     ${EndIf}
-    System::Call 'kernel32::CreateMutexW(p 0, i 1, w "Local\sniplite.install-files") p.r0 ?e'
+    System::Call 'kernel32::CreateMutexW(p 0, i 1, w "Local\klyp.install-files") p.r0 ?e'
     Pop $1
     StrCpy $Gate $0
     StrCmp $0 0 failed
@@ -100,7 +100,7 @@ Function ${prefix}onInit
                 !insertmacro VerifyOld "${MAIN}"
                 StrCpy $6 $4
                 StrCpy $7 $5
-                !insertmacro VerifyOld "sniplite.com"
+                !insertmacro VerifyOld "klyp.com"
                 StrCmp $6 $4 0 failed
                 StrCmp $7 $5 0 failed
                 StrCpy $Unregistered 1
@@ -238,9 +238,9 @@ FunctionEnd
 !macro ClosePrevious prefix
 Function ${prefix}ClosePrevious
     ${If} $Original == 1
-        FindWindow $0 "sniplite.daemon"
+        FindWindow $0 "klyp.daemon"
     ${Else}
-        System::Call 'user32::FindWindowExW(p -3, p 0, w "sniplite_next.daemon", p 0) p.r0'
+        System::Call 'user32::FindWindowExW(p -3, p 0, w "klyp_next.daemon", p 0) p.r0'
     ${EndIf}
     StrCmp $0 0 done
     System::Call 'user32::GetWindowThreadProcessId(p r0, *i.r1)'
@@ -252,7 +252,7 @@ Function ${prefix}ClosePrevious
     ; The 1.x daemon cancels its recorder on exit. The toolbar belongs
     ; to a helper process, outside the daemon's own window list.
     ${If} $Original == 1
-        FindWindow $3 "sniplite.recorder"
+        FindWindow $3 "klyp.recorder"
         StrCmp $3 0 0 failed
     ${EndIf}
     ; A transient notification owns no work. Defer closing Preferences until
@@ -268,13 +268,13 @@ next:
     ${If} $4 == $1
         System::Call 'user32::GetClassNameW(p r3, w .r4, i 64)'
         ; A hidden pin is still in use.
-        StrCmp $4 "sniplite.pin" failed
-        StrCmp $4 "sniplite_next.pin" failed
+        StrCmp $4 "klyp.pin" failed
+        StrCmp $4 "klyp_next.pin" failed
         System::Call 'user32::IsWindowVisible(p r3) i.r7'
         ${If} $7 <> 0
-            ${If} $4 == "sniplite_next.prefs"
+            ${If} $4 == "klyp_next.prefs"
                 StrCpy $6 $3
-            ${ElseIf} $4 != "sniplite.notice"
+            ${ElseIf} $4 != "klyp.notice"
                 Goto failed
             ${EndIf}
         ${EndIf}
@@ -380,7 +380,7 @@ Function un.RemoveLinks
         Push "${DESKTOP_LINK}"
         Call un.RemoveLink
     ${EndIf}
-    Push "$SMSTARTUP\sniplite.lnk"
+    Push "$SMSTARTUP\klyp.lnk"
     Call un.RemoveLink
     System::Call 'kernel32::GetFileAttributesW(w "$SMPROGRAMS\Klyp") i.r0'
     IntOp $0 $0 & 0x400
@@ -404,12 +404,12 @@ FunctionEnd
 Function ReadStartup
     StrCmp $Previous "" done
     StrCpy $AutoStart 1
-    StrCpy $R4 "$SMSTARTUP\sniplite.lnk"
+    StrCpy $R4 "$SMSTARTUP\klyp.lnk"
     Call LinkTarget
     StrCmp $R5 "$INSTDIR\${MAIN}" done
-    ReadRegStr $0 HKCU "${RUN}" "sniplite"
+    ReadRegStr $0 HKCU "${RUN}" "klyp"
     StrCmp $0 '"$INSTDIR\${MAIN}" --login' done
-    ReadRegStr $0 HKCU "${RUN}" "sniplite-next"
+    ReadRegStr $0 HKCU "${RUN}" "klyp-next"
     StrCmp $0 '"$INSTDIR\${MAIN}" --login' done
     StrCpy $AutoStart 0
 done:
@@ -418,10 +418,10 @@ FunctionEnd
 Function ApplyStartup
     ClearErrors
     StrCmp $AutoStart "" done
-    StrCpy $R4 "$SMSTARTUP\sniplite.lnk"
+    StrCpy $R4 "$SMSTARTUP\klyp.lnk"
     Call LinkTarget
-    ReadRegStr $0 HKCU "${RUN}" "sniplite"
-    ReadRegStr $1 HKCU "${RUN}" "sniplite-next"
+    ReadRegStr $0 HKCU "${RUN}" "klyp"
+    ReadRegStr $1 HKCU "${RUN}" "klyp-next"
     ClearErrors
     ${If} $AutoStart == 1
         StrCmp $0 '"$INSTDIR\${MAIN}" --login' done
@@ -429,12 +429,12 @@ Function ApplyStartup
         StrCmp $R5 "$INSTDIR\${MAIN}" done
         ${If} ${FileExists} "$R4"
             ; A different copy owns the shortcut. Do not replace its link.
-            ReadRegStr $0 HKCU "${RUN}" "sniplite"
+            ReadRegStr $0 HKCU "${RUN}" "klyp"
             IfErrors +3
             SetErrors
             Return
             ClearErrors
-            WriteRegStr HKCU "${RUN}" "sniplite" '"$INSTDIR\${MAIN}" --login'
+            WriteRegStr HKCU "${RUN}" "klyp" '"$INSTDIR\${MAIN}" --login'
         ${Else}
             CreateShortcut "$R4" "$INSTDIR\${MAIN}" "--login"
         ${EndIf}
@@ -442,9 +442,9 @@ Function ApplyStartup
         StrCmp $R5 "$INSTDIR\${MAIN}" 0 +2
         Delete "$R4"
         StrCmp $0 '"$INSTDIR\${MAIN}" --login' 0 +2
-        DeleteRegValue HKCU "${RUN}" "sniplite"
+        DeleteRegValue HKCU "${RUN}" "klyp"
         StrCmp $1 '"$INSTDIR\${MAIN}" --login' 0 +2
-        DeleteRegValue HKCU "${RUN}" "sniplite-next"
+        DeleteRegValue HKCU "${RUN}" "klyp-next"
     ${EndIf}
 done:
 FunctionEnd

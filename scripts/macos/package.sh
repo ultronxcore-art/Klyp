@@ -37,8 +37,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key>
   <array>
-    <string>en</string><string>zh-Hans</string><string>zh-Hant</string><string>ja</string>
-    <string>ko</string><string>fr</string><string>de</string><string>es</string>
+    <string>en</string><string>fr</string><string>de</string><string>es</string>
   </array>
   <key>CFBundleIconFile</key><string>Klyp.icns</string>
   <key>CFBundleExecutable</key><string>Klyp</string>

@@ -1,4 +1,4 @@
-/* sniplite.com keeps interactive shells waiting for the GUI executable.
+/* klyp.com keeps interactive shells waiting for the GUI executable.
  * Only strip argv[0]. The application parses the original argument tail. */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>

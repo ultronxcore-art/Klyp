@@ -1,14 +1,14 @@
 //
 // config.zig
 //
-// Complete INI configuration model matching original sniplite's config.h.
+// Complete INI configuration model matching the original config.h.
 //
 
 const std = @import("std");
 const types = @import("../platform/platform.zig");
 const editor_tools = @import("../editor/tools.zig");
 
-pub const version = "1.0.1";
+pub const version = "1.0.2";
 pub const product = "Klyp " ++ version;
 
 pub const Language = enum(i32) {
@@ -56,7 +56,7 @@ pub const EDITOR_COUNT = actions.EDITOR_COUNT;
 pub const DEFAULT_EDITOR_KEYS = actions.DEFAULT_EDITOR_KEYS;
 pub const editor_key = actions.editor_key;
 
-// All user-configurable settings shared across platforms (1:1 with original sniplite).
+// All user-configurable settings shared across platforms (1:1 with the original implementation).
 pub const Config = struct {
     // General
     language: Language = .system,
@@ -195,7 +195,7 @@ pub const Config = struct {
         self.hotkey_lens[idx] = n;
     }
 
-    // Restore settings for one page index back to original sniplite defaults.
+    // Restore settings for one page index back to the original implementation defaults.
     pub fn restore_page_defaults(self: *Config, page_index: u32) void {
         const def = Config{};
         switch (page_index) {

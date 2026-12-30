@@ -1,4 +1,4 @@
-/* Detector, recognizer and layout from sniplite 1.x (a3e91f9).
+/* Detector, recognizer and layout from klyp 1.x (a3e91f9).
  * Preserve its integer interpolation, box thresholds, reading order and
  * overlapping bands. Pixels are BGRA8. Text stays UTF-8 throughout. */
 #define DET_AREA 600000.0f  /* the detector is given about this many pixels when the screen's scaling allows */

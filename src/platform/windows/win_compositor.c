@@ -948,7 +948,7 @@ bool win_overlay_open(win_context_t *win) {
     if (live) {
         WNDCLASSW wc = {0};
         wc.hInstance = win->instance;
-        wc.lpszClassName = L"sniplite_next.picker";
+        wc.lpszClassName = L"klyp_next.picker";
         wc.lpfnWndProc = picker_proc;
         if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
         win->picker_popup = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE |

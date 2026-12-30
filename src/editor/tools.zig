@@ -1,6 +1,6 @@
 const types = @import("../platform/platform.zig");
 
-// All 12 annotation tools from original sniplite (T_RECT .. T_STAR).
+// All 12 annotation tools from the original implementation (T_RECT .. T_STAR).
 pub const ToolKind = enum(u8) {
     none = 0,
     rect = 1,
@@ -31,7 +31,7 @@ pub const LineStyle = enum(u8) {
     dotted = 2,
 };
 
-// Text style bitflags matching original sniplite TEXT_BOLD / ITALIC / SHADOW.
+// Text style bitflags matching the original implementation TEXT_BOLD / ITALIC / SHADOW.
 pub const TEXT_BOLD: u8 = 1 << 0;
 pub const TEXT_ITALIC: u8 = 1 << 1;
 pub const TEXT_SHADOW: u8 = 1 << 2;

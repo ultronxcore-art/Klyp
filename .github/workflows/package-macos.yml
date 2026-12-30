@@ -1,0 +1,53 @@
+name: Package macOS
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      KLYP_PLAIN_DMG: '1'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Install Zig 0.17.1
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 --output zig.tar.xz \
+            https://ziglang.org/download/0.17.1/zig-aarch64-macos-0.17.1.tar.xz
+          printf '%s  %s\n' 75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d zig.tar.xz | shasum -a 256 -c -
+          tar -xf zig.tar.xz
+          echo "$RUNNER_TEMP/zig-aarch64-macos-0.17.1" >> "$GITHUB_PATH"
+
+      - name: Package and verify
+        shell: bash
+        run: |
+          zig build package -Dtarget=aarch64-macos --summary all
+          app=zig-out/Klyp.app
+          dmg=zig-out/Klyp-macOS-arm64.dmg
+          codesign --verify --strict "$app"
+          test "$(lipo -archs "$app/Contents/MacOS/Klyp")" = arm64
+          version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "v$version" = "$GITHUB_REF_NAME"
+          fi
+          hdiutil verify -quiet "$dmg"
+          shasum -a 256 "$dmg"
+
+      - name: Save disk image
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Klyp-macOS-arm64
+          path: zig-out/Klyp-macOS-arm64.dmg
+          if-no-files-found: error

@@ -369,11 +369,11 @@ static void capture_end(void *ctx) {
 }
 
 /* 1.x created a Startup shortcut. Honor it on upgrades, and never delete
- * a shortcut or a Run value belonging to another copy of sniplite. */
+ * a shortcut or a Run value belonging to another copy of klyp. */
 static bool startup_link(WCHAR *file) {
     if (FAILED(SHGetFolderPathW(NULL, CSIDL_STARTUP, NULL, SHGFP_TYPE_CURRENT, file)) ||
-        (size_t)lstrlenW(file) + ARRAYSIZE(L"\\sniplite.lnk") > MAX_PATH) return false;
-    lstrcatW(file, L"\\sniplite.lnk");
+        (size_t)lstrlenW(file) + ARRAYSIZE(L"\\klyp.lnk") > MAX_PATH) return false;
+    lstrcatW(file, L"\\klyp.lnk");
     return true;
 }
 
@@ -407,7 +407,7 @@ static bool our_shortcut(const WCHAR *file, const WCHAR *app) {
 /* A negative request only queries the OS, including a pre-release Run entry. */
 static bool autostart(int request) {
     const WCHAR *path = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-    const WCHAR *keys[] = {L"sniplite", L"sniplite-next"};
+    const WCHAR *keys[] = {L"klyp", L"klyp-next"};
     WCHAR link[MAX_PATH], command[MAX_PATH + 20] = L"\"", actual[MAX_PATH + 20];
     DWORD n = GetModuleFileNameW(NULL, command + 1, MAX_PATH);
     if (!n || n >= MAX_PATH) return false;
@@ -788,7 +788,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR cmdline, int show) 
         login = !once;
     } else login = startup_launch();
     bool shift = !login && GetAsyncKeyState(VK_SHIFT) < 0;
-    HANDLE single_mutex = CreateMutexW(NULL, TRUE, L"Local\\sniplite-next.daemon");
+    HANDLE single_mutex = CreateMutexW(NULL, TRUE, L"Local\\klyp-next.daemon");
     if (single_mutex != NULL && GetLastError() == ERROR_ALREADY_EXISTS) {
         if (!login) {
             HWND daemon = win_cli_find(true);
@@ -812,7 +812,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR cmdline, int show) 
     wc.cbSize = sizeof(wc);
     wc.lpfnWndProc = daemon_wnd_proc;
     wc.hInstance = instance;
-    wc.lpszClassName = L"sniplite_next.daemon";
+    wc.lpszClassName = L"klyp_next.daemon";
     RegisterClassExW(&wc);
 
     g_win_ctx.daemon_hwnd = CreateWindowExW(

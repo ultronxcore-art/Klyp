@@ -47,7 +47,7 @@ fn package(b: Build, budget: usize, nsis: []const u8) !void {
 }
 
 fn installer(b: Build, nsis: []const u8, app: []const u8) !void {
-    const console = try b.path("ocr-build/sniplite.com");
+    const console = try b.path("ocr-build/klyp.com");
     const object = try b.path("ocr-build/console.obj");
     // The C compiler needs the Windows SDK headers. Omit the CRT at link time only.
     // zig fmt: off
@@ -69,7 +69,7 @@ fn installer(b: Build, nsis: []const u8, app: []const u8) !void {
         try std.fmt.allocPrint(b.arena, "/DAPP={s}", .{try b.path(app)}),
         try std.fmt.allocPrint(b.arena, "/DOUT={s}", .{try b.path("ocr-build")}),
         try std.fmt.allocPrint(b.arena, "/DCONSOLE={s}", .{console}),
-        "/DVERSION=1.0.1", "/DFILEVERSION=1.0.1.0", "scripts/windows/setup.nsi",
+        "/DVERSION=1.0.2", "/DFILEVERSION=1.0.2.0", "scripts/windows/setup.nsi",
     });
     // zig fmt: on
 }

@@ -1,7 +1,7 @@
 /*
  * win_config.c
  *
- * Use sniplite's per-directory location marker, writer lock and INI encoding.
+ * Use klyp's per-directory location marker, writer lock and INI encoding.
  * The Zig core owns parsing and merging. A failed read must never become an
  * empty document on the next save.
  */
@@ -22,8 +22,8 @@ static void default_path(WCHAR *out, size_t cap)
 {
     DWORD n = GetModuleFileNameW(NULL, out, (DWORD)cap);
     WCHAR *slash = n && n < (DWORD)cap ? wcsrchr(out, L'\\') : NULL;
-    if (slash && (slash - out) + ARRAYSIZE(L"\\sniplite.ini") <= cap)
-        lstrcpyW(slash + 1, L"sniplite.ini");
+    if (slash && (slash - out) + ARRAYSIZE(L"\\klyp.ini") <= cap)
+        lstrcpyW(slash + 1, L"klyp.ini");
     else
         out[0] = 0;
 }
@@ -38,9 +38,9 @@ static bool absolute_dir(const WCHAR *p)
 static bool location_file(const WCHAR *base, WCHAR *out, bool create)
 {
     DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", out, MAX_PATH);
-    if (!n || n + ARRAYSIZE(L"\\sniplite\\locations\\0000000000000000.path") > MAX_PATH)
+    if (!n || n + ARRAYSIZE(L"\\klyp\\locations\\0000000000000000.path") > MAX_PATH)
         return false;
-    const WCHAR *parts[] = {L"\\sniplite", L"\\locations"};
+    const WCHAR *parts[] = {L"\\klyp", L"\\locations"};
     for (size_t i = 0; i < ARRAYSIZE(parts); ++i) {
         lstrcatW(out, parts[i]);
         if (create && !CreateDirectoryW(out, NULL) && GetLastError() != ERROR_ALREADY_EXISTS)
@@ -71,9 +71,9 @@ static void ini_resolve(WCHAR *path, size_t cap)
     if (ok && absolute_dir(dir) && lstrlenW(dir) == (int)(bytes / 2)) {
         int n = lstrlenW(dir);
         bool slash = dir[n - 1] != L'\\';
-        if (n + (int)slash + ARRAYSIZE(L"sniplite.ini") <= cap) {
+        if (n + (int)slash + ARRAYSIZE(L"klyp.ini") <= cap) {
             lstrcpyW(path, dir);
-            lstrcpyW(path + n, slash ? L"\\sniplite.ini" : L"sniplite.ini");
+            lstrcpyW(path + n, slash ? L"\\klyp.ini" : L"klyp.ini");
         }
     }
 }
@@ -109,7 +109,7 @@ static HANDLE lock_file(const WCHAR *path)
             ch -= L'a' - L'A';
         hash = (hash ^ ch) * 1099511628211ull;
     }
-    wsprintfW(name, L"Global\\SnipLite.Ini.%08X%08X", (DWORD)(hash >> 32), (DWORD)hash);
+    wsprintfW(name, L"Global\\Klyp.Ini.%08X%08X", (DWORD)(hash >> 32), (DWORD)hash);
     HANDLE lock = CreateMutexExW(NULL, name, 0, SYNCHRONIZE | MUTEX_MODIFY_STATE);
     if (lock) {
         DWORD result = WaitForSingleObject(lock, LOCK_TIMEOUT_MS);
@@ -236,16 +236,16 @@ char *snip_config_read(const char *path, size_t *size) {
     if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, file, MAX_PATH)) return NULL;
     char *bytes = read_ini(file, size, &source);
     if (!bytes || source.exists) return bytes;
-    /* Only look for a preview file when no sniplite.ini exists. No future
+    /* Only look for a preview file when no klyp.ini exists. No future
      * save targets the preview. Never let it override a 1.x directory. */
     WCHAR base[MAX_PATH];
     default_path(base, MAX_PATH);
     if (lstrcmpiW(file, base)) return bytes;
     WCHAR *leaf = wcsrchr(base, L'\\') + 1;
-    if (leaf - base + ARRAYSIZE(L"sniplite-next.path") > MAX_PATH) return bytes;
-    lstrcpyW(leaf, L"sniplite-next.path");
+    if (leaf - base + ARRAYSIZE(L"klyp-next.path") > MAX_PATH) return bytes;
+    lstrcpyW(leaf, L"klyp-next.path");
     HANDLE f = CreateFileW(base, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
-    lstrcpyW(leaf, L"sniplite-next.ini");
+    lstrcpyW(leaf, L"klyp-next.ini");
     if (f != INVALID_HANDLE_VALUE) {
         DWORD n;
         if (ReadFile(f, file, sizeof(file), &n, NULL) && n >= 8 && n < sizeof(file) && !(n & 1)) {
@@ -258,7 +258,9 @@ char *snip_config_read(const char *path, size_t *size) {
     Revision imported;
     size_t len;
     char *previous = read_ini(base, &len, &imported);
-    if (previous && len >= 15 && !memcmp(previous, "[sniplite-next]", 15)) {
+    static const char preview_section[] = "[klyp-next]";
+    if (previous && len >= sizeof(preview_section) - 1 &&
+        !memcmp(previous, preview_section, sizeof(preview_section) - 1)) {
         free(bytes);
         *size = len;
         return previous;
@@ -323,11 +325,11 @@ static bool prepare_location(const WCHAR *next) {
 bool win_use_config_directory(const WCHAR *dir) {
     WCHAR base[MAX_PATH], next[MAX_PATH], marker[MAX_PATH];
     int n = lstrlenW(dir);
-    if (!absolute_dir(dir) || n + ARRAYSIZE(L"\\sniplite.ini") - (dir[n - 1] == L'\\') > MAX_PATH) return false;
+    if (!absolute_dir(dir) || n + ARRAYSIZE(L"\\klyp.ini") - (dir[n - 1] == L'\\') > MAX_PATH) return false;
     default_path(base, MAX_PATH);
     if (!base[0]) return false;
     lstrcpyW(next, dir);
-    lstrcatW(next, dir[n - 1] == L'\\' ? L"sniplite.ini" : L"\\sniplite.ini");
+    lstrcatW(next, dir[n - 1] == L'\\' ? L"klyp.ini" : L"\\klyp.ini");
     if (!lstrcmpiW(win_config_name(), next)) return true;
     HANDLE lock = lock_file(base);
     bool ok = lock && location_file(base, marker, true) && prepare_location(next);

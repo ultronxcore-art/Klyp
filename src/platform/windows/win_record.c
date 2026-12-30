@@ -224,7 +224,7 @@ static bool img_create(Img *im, int w, int h) {
 /* Recorder stage names are ASCII. Keep the final debugger message Unicode. */
 static void rec_log(const char *stage, HRESULT hr) {
     WCHAR line[96];
-    wsprintfW(line, L"sniplite %S (0x%08X)\n", stage, (unsigned)hr);
+    wsprintfW(line, L"klyp %S (0x%08X)\n", stage, (unsigned)hr);
     OutputDebugStringW(line);
 }
 

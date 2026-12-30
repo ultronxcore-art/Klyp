@@ -14,7 +14,7 @@ inline fn inside_check_segment(x: f32, y: f32, ax: f32, ay: f32, bx: f32, by: f3
     return rx * rx + ry * ry <= 0.85 * 0.85;
 }
 
-// Draw original sniplite's 4x4 supersampled monochrome checkbox or radio mark (preferences_style.inc).
+// Draw the original 4x4 supersampled monochrome checkbox or radio mark (preferences_style.inc).
 pub fn draw_selection_mark(
     surf: *const draw.Surface,
     box: Rect,

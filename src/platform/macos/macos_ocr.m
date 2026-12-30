@@ -21,7 +21,7 @@ static const struct {
     size_t size;
     const char *digest;
 } resources[] = {
-    { "sniplite-ocr", 69088, "ddf222b1c3df422da619a90beafe5df00eadb22874928ce9154218013587297a" },
+    { "klyp-ocr", 69088, "ddf222b1c3df422da619a90beafe5df00eadb22874928ce9154218013587297a" },
     { "libonnxruntime.1.dylib", 37078368, "ba0a017179df8e7b31f261b59c3c17f3aad62c488fa156acb4251e9186701ad7" },
     { "PP-OCRv6_det_tiny.onnx", 1829618, "f42c0fbd294d95eac1a550e131b277dac97462c8025fa4b6c3cec1b7894bd3d5" },
     { "PP-OCRv6_rec_tiny.onnx", 4489813, "e16e242de5937ad92609223f19bc2aff3727ee40b095f996907c24749bad251b" },
@@ -117,7 +117,7 @@ static BOOL owned_directory(NSURL *dir) {
     if (lstat(dir.path.fileSystemRepresentation, &st) || !S_ISDIR(st.st_mode)) return NO;
     NSArray *files = [NSFileManager.defaultManager contentsOfDirectoryAtPath:dir.path error:NULL];
     if (!files) return NO;
-    NSArray *notices = @[@"LICENSE-onnxruntime.txt", @"LICENSE-PaddleOCR.txt", @"LICENSE-sniplite.txt",
+    NSArray *notices = @[@"LICENSE-onnxruntime.txt", @"LICENSE-PaddleOCR.txt", @"LICENSE-klyp.txt",
                          @"ThirdPartyNotices-onnxruntime.txt", @"NOTICE.txt", @".DS_Store"];
     for (NSString *name in files) {
         if (lstat([dir URLByAppendingPathComponent:name].fileSystemRepresentation, &st) ||

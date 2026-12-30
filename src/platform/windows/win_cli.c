@@ -192,7 +192,7 @@ static int send_reply(HWND caller, int code, const char *text) {
 /* A second start may arrive while the first is still creating windows. */
 HWND win_cli_find(bool wait) {
     for (int i = 0;; ++i) {
-        HWND hwnd = FindWindowExW(HWND_MESSAGE, NULL, L"sniplite_next.daemon", NULL);
+        HWND hwnd = FindWindowExW(HWND_MESSAGE, NULL, L"klyp_next.daemon", NULL);
         if (hwnd || !wait || i >= 100) return hwnd;
         Sleep(10);
     }
@@ -219,7 +219,7 @@ static int forward(void) {
     }
     DWORD pid;
     if (!GetWindowThreadProcessId(daemon, &pid)) return FAILED_REQUEST;
-    WNDCLASSW wc = { .lpfnWndProc=receive, .lpszClassName=L"sniplite.reply",
+    WNDCLASSW wc = { .lpfnWndProc=receive, .lpszClassName=L"klyp.reply",
                      .hInstance=GetModuleHandleW(NULL) };
     if (!RegisterClassW(&wc)) return FAILED_REQUEST;
     HWND window = CreateWindowExW(0,wc.lpszClassName,NULL,0,0,0,0,0,HWND_MESSAGE,NULL,wc.hInstance,NULL);

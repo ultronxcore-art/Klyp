@@ -156,7 +156,7 @@ launch_at_system_login	Launch at system login	Lancer à la connexion	Bei Anmeldu
 start_capture_immediately_when_launched	Start capture immediately when launched manually	Capturer dès le lancement manuel	Bei manuellem Start sofort aufnehmen	Capturar al abrir manualmente la aplicación
 launch_to_capture_login_starts	Launch to capture. Login starts the app in the background.	Capture au lancement manuel, en arrière-plan à la connexion.	Manueller Start öffnet die Aufnahme, Anmeldung startet im Hintergrund.	Captura al abrir la app. Al iniciar sesión se ejecuta en segundo plano.
 configuration	Settings file	Fichier de réglages	Einstellungsdatei	Archivo de ajustes
-load_existing_settings_or_copy	Use the folder's existing sniplite.ini, or copy your current settings there.	Utilise le fichier sniplite.ini du dossier ou y copie les réglages actuels.	Vorhandene sniplite.ini verwenden, sonst aktuelle Einstellungen kopieren.	Usa el sniplite.ini de la carpeta o copia allí la configuración actual.
+load_existing_settings_or_copy	Use the folder's existing klyp.ini, or copy your current settings there.	Utilise le fichier klyp.ini du dossier ou y copie les réglages actuels.	Vorhandene klyp.ini verwenden, sonst aktuelle Einstellungen kopieren.	Usa el klyp.ini de la carpeta o copia allí la configuración actual.
 open_config_folder	Open folder	Ouvrir le dossier	Ordner öffnen	Abrir carpeta
 open_config_file	Open configuration file	Ouvrir le fichier INI	INI-Datei öffnen	Abrir archivo INI
 also_save_to_file_when	Save a file when copying or pinning	Enregistrer aussi lors de la copie ou de l'épinglage	Beim Kopieren oder Anheften auch speichern	Guardar también al copiar o fijar
@@ -221,7 +221,7 @@ only_checks_the_latest_version	Only asks GitHub for the latest version. Nothing 
 check_now	Check now	Rechercher	Jetzt suchen	Buscar
 update_now	Update now	Mettre à jour	Aktualisieren	Actualizar
 download_manually	Download manually	Télécharger	Herunterladen	Descargar
-louietang_cohenjikan_and_contributors	sniplite is developed by LouieTang, cohenjikan and all contributors.	sniplite est développé par LouieTang, cohenjikan et tous les contributeurs.	LouieTang, cohenjikan und alle Mitwirkenden entwickeln sniplite.	LouieTang, cohenjikan y todos los colaboradores desarrollan sniplite.
+louietang_cohenjikan_and_contributors	See LICENSE for copyright and attribution.	Voir LICENSE pour les droits et les crédits.	Urheberrecht und Mitwirkende stehen in LICENSE.	Consulta LICENSE para ver los derechos y la atribución.
 a_lightweight_fast_screenshot_and	A light, fast screenshot and pin tool	Captures et épingles, légères et rapides	Schlank und schnell: Screenshots und Pins	Capturar y fijar, rápido y ligero
 license_mit	License: MIT	Licence : MIT	Lizenz: MIT	Licencia: MIT
 open_github_repository	View on GitHub	Voir sur GitHub	Auf GitHub ansehen	Ver en GitHub

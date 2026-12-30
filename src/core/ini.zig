@@ -1,7 +1,7 @@
 //
 // ini.zig
 //
-// Read and edit the [sniplite] section without reformatting the rest of the file.
+// Read and edit the [klyp] section without reformatting the rest of the file.
 //
 
 const std = @import("std");
@@ -394,7 +394,7 @@ const Section = struct {
     preamble: usize = 0,
     start: usize = 0,
     end: usize,
-    kind: enum { empty, unknown, preview, sniplite } = .empty,
+    kind: enum { empty, unknown, preview, klyp } = .empty,
 
     fn find(text: Text) Section {
         var s = Section{ .end = text.len };
@@ -413,17 +413,17 @@ const Section = struct {
             const close = std.mem.indexOfScalar(u8, line, ']') orelse continue;
             if (inside) {
                 s.end = start;
-                if (s.kind == .sniplite) break;
+                if (s.kind == .klyp) break;
                 inside = false;
             }
             const name = std.mem.trim(u8, line[1..close], " \t");
-            const native = eq(name, "sniplite");
-            if (native or (s.kind != .preview and eq(name, "sniplite-next"))) {
-                s = .{ .header = start, .start = lines.pos, .end = text.len, .kind = if (native) .sniplite else .preview };
+            const native = eq(name, "klyp");
+            if (native or (s.kind != .preview and eq(name, "klyp-next"))) {
+                s = .{ .header = start, .start = lines.pos, .end = text.len, .kind = if (native) .klyp else .preview };
                 inside = true;
             } else if (s.kind == .unknown) s.end = @min(s.end, start);
         }
-        // Drop only the opening comment block of a sniplite file. Keep
+        // Drop only the opening comment block of a klyp file. Keep
         // comments inside sections and any unrelated section before ours.
         if (s.kind == .empty or s.header == first) s.preamble = first;
         return s;
@@ -496,7 +496,7 @@ pub fn parse(cfg: *Config, original: Text) void {
     const body = without_bom(original);
     const section = Section.find(body);
     var entries = Entries{};
-    entries.load(cfg, body[section.start..section.end], section.kind != .sniplite);
+    entries.load(cfg, body[section.start..section.end], section.kind != .klyp);
 }
 
 const Output = struct {
@@ -543,11 +543,11 @@ pub fn merge(cfg: *const Config, baseline: ?*const Config, original: Text, buf: 
     var entries = Entries{};
     var disk: Config = undefined;
     const old = baseline orelse &disk;
-    if (s.kind == .sniplite or (s.kind == .preview and baseline != null)) {
+    if (s.kind == .klyp or (s.kind == .preview and baseline != null)) {
         inline for (comptime std.meta.fieldNames(Config)) |name| @field(disk, name) = @field(Config{}, name);
         entries.load(&disk, text[s.start..s.end], s.kind == .preview);
     }
-    if (s.kind == .sniplite) {
+    if (s.kind == .klyp) {
         var start = s.preamble;
         for (entries.order[0..entries.len]) |id| {
             const value = changed(cfg, old, id, &tmp) orelse continue;
@@ -562,7 +562,7 @@ pub fn merge(cfg: *const Config, baseline: ?*const Config, original: Text, buf: 
         // Import the numeric preview once. Only its known keys are replaced.
         try out.add(text[s.preamble..if (s.kind == .preview) s.header else s.end]);
         if (out.len > prefix) try out.newline(eol);
-        try out.add("[sniplite]");
+        try out.add("[klyp]");
         try out.add(eol);
         if (s.kind == .preview) {
             var lines = Lines{ .text = text[s.start..s.end] };
@@ -577,11 +577,11 @@ pub fn merge(cfg: *const Config, baseline: ?*const Config, original: Text, buf: 
         }
     }
     for (0..count) |id| {
-        if (s.kind == .sniplite and entries.values[id] != null) continue;
+        if (s.kind == .klyp and entries.values[id] != null) continue;
         const source = if (s.kind == .preview and baseline != null and changed(cfg, old, id, &tmp) == null) &disk else cfg;
-        if (s.kind != .sniplite and id >= bind and id < swatch and
+        if (s.kind != .klyp and id >= bind and id < swatch and
             std.meta.eql(source.editor_keys[id - bind], config.DEFAULT_EDITOR_KEYS[id - bind])) continue;
-        const value = (if (s.kind == .sniplite) changed(cfg, old, id, &tmp) else render(source, id, &tmp)) orelse continue;
+        const value = (if (s.kind == .klyp) changed(cfg, old, id, &tmp) else render(source, id, &tmp)) orelse continue;
         try out.newline(eol);
         try out.add(name_at(id));
         try out.add("=");

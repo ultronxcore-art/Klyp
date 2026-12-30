@@ -6,8 +6,8 @@ XPStyle on
 Name "Klyp"
 OutFile "${OUT}\Klyp_win_setup_amd64.exe"
 InstallDir "$LOCALAPPDATA\Programs\Klyp"
-Icon "..\..\res\sniplite.ico"
-UninstallIcon "..\..\res\sniplite.ico"
+Icon "..\..\res\klyp.ico"
+UninstallIcon "..\..\res\klyp.ico"
 SetCompressor /SOLID lzma
 SetCompressorDictSize 16
 ShowInstDetails nevershow
@@ -122,7 +122,7 @@ Function InstallFiles
     IfErrors failed
     SetOutPath "$Stage"
     File "/oname=${MAIN}" "${APP}"
-    File "/oname=sniplite.com" "${CONSOLE}"
+    File "/oname=klyp.com" "${CONSOLE}"
     WriteUninstaller "$Stage\${UNINST}"
     SetOutPath "$INSTDIR"
     IfErrors discard
@@ -137,7 +137,7 @@ Function InstallFiles
     ${EndIf}
     ClearErrors
     !insertmacro Replace "${UNINST}"
-    !insertmacro Replace "sniplite.com"
+    !insertmacro Replace "klyp.com"
     !insertmacro Replace "${MAIN}"
     ClearErrors
     ; Existing 1.x links and ARP commands include the installation GUID.
@@ -189,7 +189,7 @@ Function InstallFiles
     IfErrors 0 +2
     StrCpy $6 1
     !insertmacro Retire "${MAIN}" "RetiredImage"
-    !insertmacro Retire "sniplite.com" "RetiredConsole"
+    !insertmacro Retire "klyp.com" "RetiredConsole"
     Delete "$Stage\old\${UNINST}"
     Call Clean
     StrCmp $Interactive 1 launch
@@ -208,10 +208,10 @@ regfailed:
     DeleteRegKey HKCU "${ARP}"
 rollback:
     !insertmacro Restore "${MAIN}"
-    !insertmacro Restore "sniplite.com"
+    !insertmacro Restore "klyp.com"
     !insertmacro Restore "${UNINST}"
 discard:
-    Delete "$Stage\sniplite.com"
+    Delete "$Stage\klyp.com"
     Delete "$Stage\${MAIN}"
     Delete "$Stage\${UNINST}"
     Call Clean
@@ -266,13 +266,13 @@ Section "Uninstall"
     Call un.ClosePrevious
     IfErrors failed
     !insertmacro RemoveInstalled "${MAIN}"
-    !insertmacro RemoveInstalled "sniplite.com"
-    ReadRegStr $0 HKCU "${RUN}" "sniplite"
+    !insertmacro RemoveInstalled "klyp.com"
+    ReadRegStr $0 HKCU "${RUN}" "klyp"
     StrCmp $0 '"$INSTDIR\${MAIN}" --login' 0 +2
-    DeleteRegValue HKCU "${RUN}" "sniplite"
-    ReadRegStr $0 HKCU "${RUN}" "sniplite-next"
+    DeleteRegValue HKCU "${RUN}" "klyp"
+    ReadRegStr $0 HKCU "${RUN}" "klyp-next"
     StrCmp $0 '"$INSTDIR\${MAIN}" --login' 0 +2
-    DeleteRegValue HKCU "${RUN}" "sniplite-next"
+    DeleteRegValue HKCU "${RUN}" "klyp-next"
     Call un.RemoveLinks
     !insertmacro RemoveInstalled "${UNINST}"
     DeleteRegKey HKCU "${ARP}"

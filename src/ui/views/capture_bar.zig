@@ -1,7 +1,7 @@
 //
 // capture_bar.zig
 //
-// Self-drawn capture UI replicating original sniplite's exact visual design:
+// Self-drawn capture UI replicating the original exact visual design:
 // 12-tool toolbar, dynamic property bar, 8 handles, size badge, tooltip.
 //
 
@@ -1168,7 +1168,7 @@ pub fn render_propbar(pixels: []u32, b: *const ToolbarLayout, state: PropBarStat
     }
 }
 
-// Render the hover tooltip box matching original sniplite.
+// Render the hover tooltip box matching the original implementation.
 pub fn render_tooltip(
     pixels_buf: []u32,
     box_w: i32,

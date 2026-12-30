@@ -17,6 +17,19 @@ cleanup() {
 }
 trap cleanup EXIT
 
+if [[ "${KLYP_PLAIN_DMG:-0}" == 1 ]]; then
+    root="$stage/contents"
+    mkdir "$root"
+    ditto --norsrc --noextattr "$app" "$root/Klyp.app"
+    codesign --verify --strict "$root/Klyp.app"
+    ln -s /Applications "$root/Applications"
+    hdiutil create -quiet -volname Klyp -srcfolder "$root" -format UDZO "$stage/final.dmg"
+    hdiutil verify -quiet "$stage/final.dmg"
+    mv -f "$stage/final.dmg" "$out"
+    echo "Packaged $out"
+    exit 0
+fi
+
 xcrun clang -fobjc-arc -framework Cocoa scripts/macos/dmg_background.m -o "$stage/background"
 hdiutil create -quiet -size 8m -fs HFS+ -volname Klyp "$stage/install.dmg"
 hdiutil attach -quiet -noautoopen -mountpoint "$volume" "$stage/install.dmg"

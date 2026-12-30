@@ -117,7 +117,7 @@ pub fn build(b: *std.Build) void {
         b.getInstallStep().dependOn(&b.addInstallBinFile(binary, "Klyp").step);
 
         const icon = b.addRunArtifact(host_tool(b, "icon", "scripts/macos/icon.zig"));
-        icon.addFileArg(b.path("res/sniplite.ico"));
+        icon.addFileArg(b.path("res/klyp.ico"));
         const bundle = b.addSystemCommand(&.{ "bash", "scripts/macos/package.sh" });
         bundle.addFileArg(binary);
         bundle.addFileArg(icon.addOutputFileArg2("Klyp.icns", .{}));
@@ -224,7 +224,7 @@ fn windows_app(
         .flags = if (small) &(win_flags ++ [_][]const u8{ "-flto", "-fomit-frame-pointer" }) else &win_flags,
     });
     app_mod.addWin32ResourceFile(.{
-        .file = b.path("src/platform/windows/sniplite.rc"),
+        .file = b.path("src/platform/windows/klyp.rc"),
         .include_paths = &.{b.path("res")},
     });
     app_mod.linkSystemLibrary("kernel32", .{});

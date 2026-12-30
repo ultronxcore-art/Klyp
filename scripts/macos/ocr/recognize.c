@@ -1,6 +1,6 @@
 /*
  * PP-OCRv6 worker for the optional macOS module. Both models and the UTF-8
- * dictionary are the ones used in sniplite 1.x. Neither the application nor
+ * dictionary are the ones used in klyp 1.x. Neither the application nor
  * the worker needs an OCR service, an interpreter or a language pack.
  *
  * A request consists of two little-endian uint32_t dimensions and packed
@@ -74,7 +74,7 @@ static struct {
 
 static bool fail(const char *why)
 {
-    fprintf(stderr, "sniplite-ocr: %s\n", why);
+    fprintf(stderr, "klyp-ocr: %s\n", why);
     return false;
 }
 
@@ -170,7 +170,7 @@ static bool open_engine(void)
 {
     if (!model_directory()) return fail("cannot locate the OCR module");
     ort = OrtGetApiBase()->GetApi(ORT_API_VERSION);
-    if (!ort || !ok(ort->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "sniplite", &G.env)) ||
+    if (!ort || !ok(ort->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "klyp", &G.env)) ||
         !ok(ort->GetAllocatorWithDefaultOptions(&G.alloc)) ||
         !ok(ort->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &G.mem)))
         return false;

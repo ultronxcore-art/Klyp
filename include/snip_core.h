@@ -370,7 +370,7 @@ bool snip_core_stitch_can_leave(snip_exit_source_t source);
 /* Cancel and release any active long-screenshot stitcher buffers. */
 void snip_core_stitch_cancel(void);
 
-/* Shared custom-drawn Preferences UI (exact original sniplite style + 320ms ink ripple). */
+/* Shared custom-drawn Preferences UI (exact the original implementation style + 320ms ink ripple). */
 /* Optional OCR-2 resource: absent, installed, downloading, failed. */
 void snip_core_ocr_state(int state);
 void snip_core_prefs_set_page(uint32_t page_index);

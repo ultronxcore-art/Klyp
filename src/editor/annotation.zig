@@ -2,7 +2,7 @@
 // annotation.zig
 //
 // Full 12-tool annotation model, styles, hit-testing, endpoint grabbing,
-// and operation-based undo/redo history matching original sniplite.
+// and operation-based undo/redo history matching the original implementation.
 //
 
 const std = @import("std");

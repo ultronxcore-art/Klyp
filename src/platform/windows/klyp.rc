@@ -1,7 +1,7 @@
 #include <windows.h>
 #include "dialog.h"
 
-1 ICON "sniplite.ico"
+1 ICON "klyp.ico"
 
 IDD_LEAVE DIALOGEX 0, 0, 244, 76
 STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTERMOUSE | WS_POPUP | WS_CAPTION | WS_SYSMENU
@@ -16,8 +16,8 @@ BEGIN
 END
 
 1 VERSIONINFO
-FILEVERSION 1,0,1,0
-PRODUCTVERSION 1,0,1,0
+FILEVERSION 1,0,2,0
+PRODUCTVERSION 1,0,2,0
 FILETYPE 1
 BEGIN
     BLOCK "StringFileInfo"
@@ -26,8 +26,8 @@ BEGIN
         BEGIN
             VALUE "ProductName", "Klyp"
             VALUE "FileDescription", "Klyp"
-            VALUE "FileVersion", "1.0.1"
-            VALUE "ProductVersion", "1.0.1"
+            VALUE "FileVersion", "1.0.2"
+            VALUE "ProductVersion", "1.0.2"
             VALUE "OriginalFilename", "Klyp.exe"
         END
     END

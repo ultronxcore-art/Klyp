@@ -418,11 +418,11 @@ void macos_reserve_long_save(snip_hotkey_t key, uint32_t token) {
 }
 
 void macos_refresh_appearance(void) {
-    /* Match language and region the same way as AppKit, including zh-HK
+    /* Match language and region the same way as AppKit
      * and the user's ordered fallback languages. Keep this off the F1 path. */
     static uint32_t language;
     if (!language) {
-        NSArray *codes = @[@"en", @"zh-Hans", @"zh-Hant", @"ja", @"ko", @"fr", @"de", @"es"];
+        NSArray *codes = @[@"en", @"fr", @"de", @"es"];
         NSString *preferred = [NSBundle preferredLocalizationsFromArray:codes].firstObject;
         NSUInteger index = [codes indexOfObject:preferred];
         language = index < codes.count ? (uint32_t)index + 1 : 1;

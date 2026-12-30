@@ -1,7 +1,7 @@
 //
 // ocr_table.zig
 //
-// Column-preserving OCR table formatter ported from original sniplite ocr_table.c.
+// Column-preserving OCR table formatter ported from the original implementation ocr_table.c.
 //
 
 const std = @import("std");

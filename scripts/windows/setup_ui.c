@@ -1,7 +1,7 @@
 /*
  * setup_ui.c
  *
- * The original sniplite dialog in front of the NSIS file transaction.
+ * The the original implementation dialog in front of the NSIS file transaction.
  * Both silent and interactive installs accept the original folder option.
  */
 
@@ -90,24 +90,24 @@ typedef struct {
 #define T(key) key[s->lang]
 
 static bool settings_path(const WCHAR *dir, WCHAR *path) {
-    wsprintfW(path, L"%s\\sniplite.ini", dir);
+    wsprintfW(path, L"%s\\klyp.ini", dir);
     WCHAR marker[MAX_PATH], key[MAX_PATH];
     DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", marker, MAX_PATH);
-    if (n && n + ARRAYSIZE(L"\\sniplite\\locations\\0000000000000000.path") <= MAX_PATH) {
+    if (n && n + ARRAYSIZE(L"\\klyp\\locations\\0000000000000000.path") <= MAX_PATH) {
         lstrcpyW(key, path);
         CharUpperBuffW(key, lstrlenW(key));
         uint64_t hash = 14695981039346656037ull;
         for (const WCHAR *p = key; *p; ++p) hash = (hash ^ *p) * 1099511628211ull;
-        wsprintfW(marker + n, L"\\sniplite\\locations\\%08X%08X.path", (DWORD)(hash >> 32), (DWORD)hash);
+        wsprintfW(marker + n, L"\\klyp\\locations\\%08X%08X.path", (DWORD)(hash >> 32), (DWORD)hash);
         HANDLE file = CreateFileW(marker, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL,
                                   OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
         if (file != INVALID_HANDLE_VALUE) {
             DWORD bytes;
             if (ReadFile(file, key, sizeof key, &bytes, NULL) && bytes >= 6 && !(bytes & 1) &&
-                bytes / 2 + ARRAYSIZE(L"\\sniplite.ini") <= MAX_PATH) {
+                bytes / 2 + ARRAYSIZE(L"\\klyp.ini") <= MAX_PATH) {
                 key[bytes / 2] = 0;
                 if (key[1] == ':' && key[2] == '\\' && lstrlenW(key) == (int)bytes / 2)
-                    wsprintfW(path, L"%s%ssniplite.ini", key, key[bytes / 2 - 1] == '\\' ? L"" : L"\\");
+                    wsprintfW(path, L"%s%sklyp.ini", key, key[bytes / 2 - 1] == '\\' ? L"" : L"\\");
             }
             CloseHandle(file);
         }
@@ -119,7 +119,7 @@ static int language(const WCHAR *dir) {
     static const WCHAR *const codes[] = {L"en", L"fr", L"de", L"es"};
     WCHAR path[MAX_PATH], value[16];
     if (settings_path(dir, path) &&
-        GetPrivateProfileStringW(L"sniplite", L"lang", L"", value, ARRAYSIZE(value), path))
+        GetPrivateProfileStringW(L"klyp", L"lang", L"", value, ARRAYSIZE(value), path))
         for (int i = 0; i < LANG_COUNT; i++) if (!lstrcmpiW(codes[i], value)) return i;
 
     LANGID lang = GetUserDefaultUILanguage();

@@ -2,7 +2,7 @@
 // icons.zig
 //
 // Pixel-exact 20x20 vector toolbar and recording icons ported directly from
-// original sniplite's draw_icons.inc float programs.
+// the original draw_icons.inc float programs.
 //
 
 const std = @import("std");
@@ -430,7 +430,7 @@ pub fn paths_for(comptime Kind: type, comptime program: fn (Kind) []const IconOp
 const Icons = paths_for(IconKind, program_for);
 const coordinates = Icons.coords;
 
-// Rasterize a 20x20 vector icon at (ox, oy) with size and exact original sniplite weights.
+// Rasterize a 20x20 vector icon at (ox, oy) with size and exact the original implementation weights.
 pub fn draw_icon(
     surf: *const draw.Surface,
     kind: IconKind,
