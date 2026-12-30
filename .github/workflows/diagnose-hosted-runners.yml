@@ -1,0 +1,57 @@
+name: Diagnose hosted runners
+
+on:
+  push:
+    branches: [ci-macos-diagnostic]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Confirm runner assignment
+        run: uname -sm
+
+  apple-silicon:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    env:
+      KLYP_PLAIN_DMG: '1'
+    steps:
+      - name: Check out the published v1.0.2 source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 12279372784bd55ba5f7c81f8f7f3d36ca20c67b
+          persist-credentials: false
+
+      - name: Install Zig 0.17.1
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 --output zig.tar.xz \
+            https://ziglang.org/download/0.17.1/zig-x86_64-macos-0.17.1.tar.xz
+          printf '%s  %s\n' 9af07b20319fbd0c92ee46ad23e81d6a782b1aaea2cfb8dcbff35f1d2c7ddbb7 zig.tar.xz | shasum -a 256 -c -
+          tar -xf zig.tar.xz
+          echo "$RUNNER_TEMP/zig-x86_64-macos-0.17.1" >> "$GITHUB_PATH"
+
+      - name: Build and verify an Apple Silicon image
+        shell: bash
+        run: |
+          zig build package -Dtarget=aarch64-macos --summary all
+          app=zig-out/Klyp.app
+          dmg=zig-out/Klyp-macOS-arm64.dmg
+          codesign --verify --strict "$app"
+          test "$(lipo -archs "$app/Contents/MacOS/Klyp")" = arm64
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = 1.0.2
+          hdiutil verify -quiet "$dmg"
+          shasum -a 256 "$dmg"
+
+      - name: Save verified disk image
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Klyp-macOS-arm64
+          path: zig-out/Klyp-macOS-arm64.dmg
+          if-no-files-found: error
